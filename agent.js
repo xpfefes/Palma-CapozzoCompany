@@ -1,4 +1,4 @@
-import {capability,chooseEffort} from './model-caps.js?v=4.2';
+import {capability,chooseEffort} from './model-caps.js?v=4.3';
 export const MODELS={ink:'thinkingmachines/inkling-2-small',kimi:'moonshotai/kimi-k3.1-pro',nem:'nvidia/nemotron-3.5-super-vl-120b-a12b'};
 export const BACKUPS=['minimaxai/minimax-m3.1-flash','z-ai/glm-5.3-flash'];
 export const VISION_MODELS=[...Object.values(MODELS),...BACKUPS];

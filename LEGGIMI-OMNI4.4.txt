@@ -1,0 +1,22 @@
+NEX OMNI4.4 — PURE INTELLIGENCE
+
+INSTALLAZIONE
+Estrai lo ZIP e carica tutti i file nella directory principale del repository GitHub (ramo main), sostituendo quelli con lo stesso nome. Il Worker si aggiorna automaticamente se Cloudflare Builds è collegato. Attendi che entrambe le pubblicazioni risultino riuscite, poi ricarica la PWA online. NON modificare config.js, wrangler.toml, regole Firestore o segreti Cloudflare. Conserva fetch_redirect_error. Le conversazioni e la knowledge base mantengono lo schema esistente.
+
+NOVITÀ
+- Barra inferiore Chat, Even (icona floreale monocromatica), Connettori, Apps, Impostazioni.
+- Icone vettoriali monocromatiche, dettatura, allegati, copia, lettura, condivisione e rigenerazione. Su schermi molto stretti l'icona separata per immagini è nascosta: si possono comunque allegare tramite graffetta.
+- Rigenerazione: seleziona un altro modello/effort e conferma; la risposta precedente non viene cancellata prima dell'inferenza. È ancora possibile rigenerare solo l'ultima risposta.
+- Apps locali: salva artifact dalla chat, fissa e riapri app, esegui anteprima HTML in iframe con origine isolata e CSP restrittiva, applica patch di testo univoche, annulla una modifica, chiedi all'AI una patch. Non fornire dati sensibili o eseguire codice non fidato. Non è un ambiente di sicurezza inviolabile. File e app locali non sono sincronizzati; il loro stato JS interno non viene persistito automaticamente. School Tracker salva i voti sul dispositivo.
+- Even: memoria e istruzioni condivise esistenti, ricerca, knowledge base, promemoria locali senza esecuzione o notifiche in background.
+- Usage: aggregazione risposte salvate per modello e profilo dichiarato, token ufficiali quando presenti, output stimato distinto. I messaggi precedenti senza requester vengono indicati come non registrati. I log delle richieste HTTP sono locali, non sono un audit immutabile. L'account Firebase condiviso non identifica in modo verificabile la persona.
+- Archiviazione: misura dati locali, chat e knowledge base caricate; quota browser stimata, non quota effettiva Firebase. Pulizia cache, app, log e chat con conferma.
+
+GROQ PERSONALE
+Connettori > Groq (oppure menu modelli > Groq key). Usa una chiave del tuo account gratuito. Per default viene salvata in sessionStorage; puoi scegliere di ricordarla sul dispositivo con localStorage. Non viene inserita nelle chat, nel repo o nel database. Viene trasmessa via HTTPS al Worker autenticato e inoltrata a un endpoint Groq fisso. Non inserire chiavi in chat. La memorizzazione browser non è un vault: un browser compromesso o altri script della stessa origine potrebbero leggerle. La quota e la fatturazione dipendono dal tuo account Groq; non è possibile garantire il costo zero di una chiave personale a pagamento. Seleziona Groq nel catalogo e scegli un modello. La quota RPD riportata è il valore degli header della risposta Groq, se presente; RPM è conteggio locale NEX, non quota ufficiale rimanente. NVIDIA mantiene il limite cooperativo condiviso di 40 richieste/minuto.
+
+GMAIL / DRIVE
+Non implementati come connettori reali in questa versione: le schermate dichiarano non collegato. Richiedono configurazione OAuth Google e separazione delle identità se si vogliono garanzie di privacy per account personali. Nessun accesso al PC remoto.
+
+TEST
+Sintassi JS, UI in Chromium con DOM reale e moduli assemblati in memoria (storage simulato), navigazione, School Tracker, mini app, salvataggio Groq simulato; proxy Groq con fetch simulato, quota header, filtro inattivi, origine non autorizzata, chiave invalida; patch esatta. Non testato con le chiavi reali, Firebase reale, Cloudflare reale o Safari iOS. Nessuna modifica automatica ai piani di fatturazione.

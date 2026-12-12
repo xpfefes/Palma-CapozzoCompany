@@ -1,6 +1,6 @@
 // Shared client/server capability registry. Exact hosted API documentation, Dec 2026.
 export const LEVELS=['auto','instant','minimal','low','medium','high','extra','max'];
-export const LABELS={auto:'AUTO',instant:'Instant',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',extra:'Extra High',max:'Max'};
+export const LABELS={auto:'AUTO',instant:'Instant',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',extra:'XHigh',max:'Max'};
 const ink={instant:'none',minimal:'minimal',low:'low',medium:'medium',high:'high',extra:'xhigh',max:'max'};
 const standard={low:'low',medium:'medium',high:'high'};
 const registry={
@@ -31,7 +31,8 @@ export function capability(provider,id,meta={}){
  if(values){efforts={};for(const [level,value] of Object.entries({instant:'none',minimal:'minimal',low:'low',medium:'medium',high:'high',extra:'xhigh',max:'max'}))if(values.includes(value))efforts[level]=value;}
  const modalities=meta.input_modalities??meta.modalities?.input??meta.architecture?.input_modalities;
  const vision=Array.isArray(modalities)?modalities.includes('image'):known?.vision===true;
- return {efforts,vision,source:values?'catalogo API':known&&Object.keys(efforts).length?'documentazione API':'non verificato',note:known?.note||'',maxTokens:known?.maxTokens||null};
+ const ctx=Number(meta.context_length??meta.context_window??meta.max_context_length??meta.max_model_len??meta.top_provider?.context_length??({'thinkingmachines/inkling-2-small':1000000,'thinkingmachines/inkling-2-mini':1000000,'moonshotai/kimi-k3.1-pro':1048576,'nvidia/nemotron-3.5-super-vl-120b-a12b':1000000,'minimaxai/minimax-m3.1-flash':1000000}[id]));
+ return {contextTokens:Number.isSafeInteger(ctx)&&ctx>0?ctx:null,efforts,vision,source:values?'catalogo API':known&&Object.keys(efforts).length?'documentazione API':'non verificato',note:known?.note||'',maxTokens:known?.maxTokens||null};
 }
 export function nonChat(id,meta={}){
  const types=[meta.type,meta.model_type,meta.task,...(Array.isArray(meta.output_modalities)?meta.output_modalities:[])].filter(x=>typeof x==='string').join(' ').toLowerCase();
@@ -42,3 +43,6 @@ export function chooseEffort(c,requested,adaptive=false){let list=supported(c);i
 
 // An explicit nonzero price reported by the provider always overrides a local approval.
 export function paidModel(meta={}){if(meta.free===false||meta.is_free===false||meta.requires_payment===true)return true;let p=meta.pricing;if(!p||typeof p!=='object')return false;return ['prompt','completion','input','output','input_token','output_token','request'].some(k=>p[k]!=null&&p[k]!==''&&Number.isFinite(Number(p[k]))&&Number(p[k])>0)}
+
+export function retired(meta={}){return meta.deprecated===true||meta.is_deprecated===true||meta.active===false||meta.available===false||[meta.status,meta.lifecycle,meta.lifecycle_status,meta.availability].some(x=>typeof x==='string'&&/^(deprecated|retired|disabled|unavailable|removed|sunset|decommissioned|end.of.life)$/i.test(x.trim()));}
+export function requestedEffort(cap,level,force=false){if(level==='auto')return null;if(!LEVELS.includes(level))throw Error('Effort non valido');if(Object.hasOwn(cap.efforts||{},level))return cap.efforts[level];if(force)return ({instant:'none',extra:'xhigh'})[level]||level;throw Error('Effort non supportato');}
