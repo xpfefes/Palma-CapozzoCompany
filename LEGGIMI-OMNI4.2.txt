@@ -1,0 +1,25 @@
+NEX OMNI4.2 — LIVE MODEL CATALOG
+
+INSTALLAZIONE: estrai lo ZIP e carica tutti i file nella directory principale del repository GitHub (main). Non sovrascrivere config.js, wrangler.toml o firestore.rules. Non reinserire segreti: il Worker usa le variabili e la chiave esistenti. Attendi che GitHub Pages e il deployment automatico Cloudflare siano riusciti, poi ricarica l'app.
+
+Il Worker è cambiato: worker.mjs e model-caps.js devono essere pubblicati insieme. Mantieni il flag fetch_redirect_error nel wrangler.toml già presente. Il pacchetto non contiene chiavi o credenziali.
+
+CATALOGO: apri AUTO in alto, poi tocca il nome del modello nel menu. L'app carica tutti gli ID restituiti da NVIDIA GET /v1/models, li rende ricercabili e aggiorna la cache ogni 5 minuti su richiesta/uso. Aggiorna catalogo forza una nuova richiesta. Il numero dipende dalla chiave e dalla disponibilità API. Non equivale necessariamente al catalogo pubblico del sito NVIDIA Build.
+
+AUTO: mantiene i tre modelli principali e fallback gratuiti noti, nei limiti del catalogo. Non sceglie automaticamente modelli sconosciuti. Gli altri modelli chat selezionabili richiedono conferma manuale che l'endpoint sia gratuito per la propria chiave. Modelli esplicitamente a pagamento nei metadati e modelli non chat riconosciuti vengono bloccati. Gli ID di tipo non noto possono richiedere un endpoint diverso: non tutti funzionano con /chat/completions. Usare soltanto una chiave trial/free senza fatturazione: il catalogo non garantisce prezzi o quote, e la conferma manuale non sostituisce una verifica dei costi.
+
+EFFORT: il menu mostra soltanto i livelli dichiarati nella documentazione hosted verificata o in un enum esplicito nei metadati API. Il Worker usa la stessa mappa; AUTO adatta il livello al modello quando necessario e indica il livello effettivamente richiesto, non il ragionamento realmente eseguito. Per i modelli senza informazioni affidabili usa AUTO (nessun parametro esplicito). Nessuna richiesta di inferenza viene effettuata per ogni modello al caricamento. MiniMax M3.1 Flash e GLM 5.3 Flash: il model card descrive livelli, ma il reference API hosted consultato non li espone; AUTO finché non arrivano metadati verificabili. Il budget resta 65536 su NVIDIA, limitato per modelli con massimo documentato inferiore e ridotto su errore esplicito del budget.
+
+Fonti NVIDIA consultate (12 dicembre 2026):
+https://build.nvidia.com/thinkingmachines/inkling-2-small/apireference
+https://build.nvidia.com/thinkingmachines/inkling-2-mini/apireference
+https://docs.api.nvidia.com/nim/reference/moonshotai-kimi-k3_1-pro-infer
+https://docs.api.nvidia.com/nim/reference/moonshotai-kimi-k3-infer
+https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-super-vl-120b-a12b-infer
+https://docs.api.nvidia.com/nim/reference/openai-gpt-oss-20b-infer
+https://docs.api.nvidia.com/nim/reference/openai-gpt-oss-120b-infer
+https://build.nvidia.com/minimaxai/minimax-m3.1-flash/apireference
+https://build.nvidia.com/z-ai/glm-5-3-flash/apireference
+https://build.nvidia.com/models?pageSize=96
+
+TEST: sintassi JS, proxy con richieste simulate, catalogo integrale, filtri, autorizzazioni, mappa effort e router. Chromium mobile 390x844 con catalogo simulato di 44 modelli: ricerca, selezione, menu dinamico. Non testato con le credenziali reali o Safari su iPhone. Nessuna modifica alle chat o alla configurazione Firebase.
