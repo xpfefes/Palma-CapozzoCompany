@@ -13,3 +13,11 @@ GROQ_MODELS = ""
 OPENROUTER_MODELS = ""
 CUSTOM_MODELS = ""
 CUSTOM_BASE_URL = ""
+
+[[durable_objects.bindings]]
+name = "NEX_USAGE"
+class_name = "SharedUsage"
+
+[[migrations]]
+tag = "nex-omni-55-v1"
+new_sqlite_classes = ["SharedUsage"]
