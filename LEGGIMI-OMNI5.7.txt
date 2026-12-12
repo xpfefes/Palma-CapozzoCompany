@@ -1,0 +1,10 @@
+NEX Omni-5.7 — Stable Experience
+
+Aggiornamento frontend per Omni-5.6. Estrarre lo ZIP e caricare i nove file JS/HTML/CSS nella root GitHub, sostituendo quelli omonimi. Il file LEGGIMI può essere omesso.
+
+Non cambiare config.js, wrangler.toml, worker.mjs, usage.mjs, Firebase, API key o Durable Objects. Il binding NEX_USAGE deve restare configurato come previsto dalla 5.6. Questo aggiornamento non risolve un eventuale binding mancante. Quote condivise, Groq e conversazioni invariate.
+
+HTML/CSS/JavaScript nella chat: sorgente e pulsante copia, nessuna anteprima o esecuzione. Le app HTML già salvate restano modificabili, copiabili e scaricabili in Canvas; Esegui è rimosso. SVG visualizzato come immagine statica, non eseguito. Word/Excel/PDF e altri artifact restano disponibili.
+NEX UI: parsing dei blocchi per righe, validazione, rendering isolato per componente, fallback richiudibile per blocchi incompleti o non validi, rappresentazione testuale per UI disattivata. Il prompt richiede Markdown ordinario se incerto.
+
+Test: sintassi JS, 6 test unitari preesistenti, test Chromium mobile con storage e quote simulate: copia, SVG, HTML non eseguito, Canvas, UI non valide, quote esistenti. Non testato Safari reale o API reali. Dopo il commit ricaricare il sito; cache service worker aggiornata. Non cancellare i dati del sito.

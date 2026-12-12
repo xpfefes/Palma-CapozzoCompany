@@ -1,4 +1,4 @@
-import { miniPreview, livePreview } from './omni-shell.js?v=56';
+import { copySource } from './omni-shell.js?v=57';
 // Real file exporters. Generated content is data, never evaluated as JavaScript.
 const enc = new TextEncoder();
 const xml = (s) =>
@@ -200,9 +200,28 @@ export async function downloadFile(spec) {
 }
 export function previewFile(spec, node) {
   let f = spec.format;
-  if (f === 'html' || f === 'svg') {
-    if(f==='html') livePreview(spec.content ?? '',node); else miniPreview(spec.content ?? '', node);
-    return;
+  if (f === 'svg') {
+    const source=String(spec.content??'');
+    const parser=new DOMParser();
+    let doc=parser.parseFromString(source,'image/svg+xml');
+    if(doc.documentElement.localName==='svg'&&!doc.documentElement.namespaceURI) {
+      doc=parser.parseFromString(source.replace(/<svg(?=\s|>)/,'<svg xmlns="http://www.w3.org/2000/svg"'),'image/svg+xml');
+    }
+    const svg=doc.documentElement;
+    if(doc.querySelector('parsererror')||svg.localName!=='svg'||svg.namespaceURI!=='http://www.w3.org/2000/svg')throw Error('SVG non valido: usa il codice sorgente.');
+    for(const n of svg.querySelectorAll('script,foreignObject,iframe,object,embed,animate,animateMotion,animateTransform,set'))n.remove();
+    for(const n of [svg,...svg.querySelectorAll('*')])for(const a of [...n.attributes]){
+      if(/^on/i.test(a.name)||(/^(?:href|xlink:href|src)$/i.test(a.name)&&!/^#|^data:image\/(png|jpeg|webp|gif);base64,/i.test(a.value)))n.removeAttribute(a.name);
+    }
+    const img=document.createElement('img');img.className='svg-static-preview';img.alt=String(spec.name||'Disegno SVG');
+    img.onerror=()=>{const p=document.createElement('p');p.textContent='Immagine SVG non visualizzabile. Copia il sorgente.';img.replaceWith(p);};
+    img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    node.append(img);return;
+  }
+  if (['html','js','css'].includes(f)) {
+    const pre=document.createElement('pre');pre.textContent=String(spec.content??'');
+    const button=document.createElement('button');button.type='button';button.textContent='Copia codice';
+    button.onclick=async()=>{if(await copySource(pre.textContent))button.textContent='Copiato';};node.append(button,pre);return;
   }
   if (f === 'md') {
     for (let line of String(spec.content || '')

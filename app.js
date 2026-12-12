@@ -1,7 +1,7 @@
-import { planTurn, localAudit } from './task.js?v=56';
-import { groqSnapshot, groqField, groqLocalEstimate } from './quota.js?v=56';
-import { icon, iconize, iconButton, replaceExact, miniPreview, livePreview } from './omni-shell.js?v=56';
-import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE } from './model-caps.js?v=56';
+import { planTurn, localAudit } from './task.js?v=57';
+import { groqSnapshot, groqField, groqLocalEstimate } from './quota.js?v=57';
+import { icon, iconize, iconButton, replaceExact, copySource } from './omni-shell.js?v=57';
+import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE } from './model-caps.js?v=57';
 import {
   MODELS,
   VISION_MODELS,
@@ -12,10 +12,10 @@ import {
   parseCalls,
   parseCalculations,
   ARTIFACT_INSTRUCTIONS,
-} from './agent.js?v=56';
-import { calculate } from './agent.js?v=56';
-import { CORE_PROMPT, compactHistory, parseUI, mountUI } from './intelligence.js?v=56';
-import { artifactSpec, downloadFile, previewFile } from './artifacts.js?v=56';
+} from './agent.js?v=57';
+import { calculate } from './agent.js?v=57';
+import { CORE_PROMPT, UI_PROMPT, compactHistory, parseUI, mountUI, responseBlocks, uiText } from './intelligence.js?v=57';
+import { artifactSpec, downloadFile, previewFile } from './artifacts.js?v=57';
 const $ = (id) => document.getElementById(id),
   cfg = window.NEX_CONFIG || {},
   uuid = () => crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`,
@@ -396,16 +396,21 @@ function avatar(name, img) {
   }
   return a;
 }
+function codeBlock(node, lang, code) {
+  const box = el('section', 'source-block'), head = el('div', 'source-head');
+  head.append(el('span', 'muted', (lang || 'codice').toUpperCase()),
+    iconButton('copy', 'Copia codice', async () => { if (await copySource(code)) notice('Codice copiato.'); }));
+  box.append(head, el('pre', '', code));
+  node.append(box);
+}
 function renderBody(node, text, key = 'message') {
   let uiIndex = 0;
-  let pieces = String(text || '').split(/```([\w+-]*)\n([\s\S]*?)```/g);
-  for (let i = 0; i < pieces.length; i++) {
-    if (i % 3 === 0) {
-      let prose = pieces[i];
-      for (let line of prose.split('\n')) {
+  for (const piece of responseBlocks(text)) {
+    if (piece.kind === 'text') {
+      for (let line of piece.content.split('\n')) {
         let n = el(/^#{1,4}\s/.test(line) ? 'h3' : 'div', 'mdline');
         let raw = line.replace(/^#{1,4}\s+/, '');
-        for (let [j, t] of raw.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).entries()) {
+        for (let t of raw.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)) {
           if (t.startsWith('**') && t.endsWith('**')) n.append(el('strong', '', t.slice(2, -2)));
           else if (t.startsWith('`') && t.endsWith('`')) n.append(el('code', '', t.slice(1, -1)));
           else n.append(document.createTextNode(t));
@@ -414,85 +419,60 @@ function renderBody(node, text, key = 'message') {
       }
       continue;
     }
-    let lang = pieces[i].toLowerCase(),
-      code = pieces[++i],
-      spec = null;
-    if (lang === 'nex-ui' && prefs.adaptive) {
+    const {lang, content:code, closed} = piece;
+    if (lang === 'nex-ui') {
+      const idx = uiIndex++;
       try {
-        mountUI(node, parseUI(code), { calculate, key: key + '-' + uiIndex++, persistent: !temporary });
-        continue;
-      } catch {}
+        if (!closed) throw Error('Blocco incompleto');
+        const ui = parseUI(code);
+        if (prefs.adaptive) {
+          const stage = el('div', 'adaptive-stage');
+          mountUI(stage, ui, { calculate, key: key + '-' + idx, persistent: !temporary });
+          node.append(stage);
+        } else node.append(el('div', 'ui-text-fallback', uiText(ui)));
+      } catch {
+        const fallback = el('details', 'omni-code ui-fallback');
+        fallback.append(el('summary', '', closed ? 'Componente non visualizzabile · dati originali' : 'Componente incompleto · dati originali'));
+        codeBlock(fallback, 'json', code);
+        node.append(fallback);
+      }
+      continue;
     }
-    try {
-      spec = artifactSpec(lang, code);
-    } catch {}
+    if (!closed || ['html','htm','javascript','js','css','jsx','tsx','typescript','ts'].includes(lang)) {
+      codeBlock(node, lang, code);
+      continue;
+    }
+    let spec = null;
+    try { spec = artifactSpec(lang, code); } catch {}
+    if (spec && ['html','js','css'].includes(spec.format)) {
+      codeBlock(node, spec.format, String(spec.content ?? ''));
+      continue;
+    }
     if (spec) {
-      let card = el('div', 'artifact');
-      let head = el('div', 'artifactHead');
-      head.append(
-        icon('file'),
-        el('b', '', String(spec.name || 'File NEX').slice(0, 90)),
-        el('span', 'muted', spec.format.toUpperCase()),
-      );
+      const card = el('div', 'artifact'), head = el('div', 'artifactHead');
+      head.append(icon('file'), el('b', '', String(spec.name || 'File NEX').slice(0,90)), el('span','muted',spec.format.toUpperCase()));
       card.append(head);
-      let actions = el('div', 'artifactActions');
+      const actions = el('div', 'artifactActions');
       actions.append(
-        btn('Canvas', () => appEditor({ id: uuid(), spec, name: spec.name || 'File NEX', pinned: false })),
+        btn('Canvas', () => appEditor({id:uuid(),spec,name:spec.name || 'File NEX',pinned:false})),
         btn('Salva in Apps', () => saveArtifact(spec)),
-        btn('Anteprima', () => {
-          let b = modal('Anteprima · ' + spec.format.toUpperCase());
-          try {
-            previewFile(spec, b);
-          } catch (e) {
-            b.append(el('p', '', e.message));
-          }
-        }),
-        btn('Scarica', async () => {
-          try {
-            await downloadFile(spec);
-          } catch (e) {
-            notice('Esportazione: ' + e.message);
-          }
-        }),
+        btn('Anteprima', () => { const b=modal('Anteprima · '+spec.format.toUpperCase()); try {previewFile(spec,b);} catch(e){b.append(el('p','muted',e.message));} }),
+        btn('Scarica', async () => {try {await downloadFile(spec);} catch(e){notice('Esportazione: '+e.message);}})
       );
       card.append(actions);
-      let inline = el('details', 'omni-inline');
-      inline.open = ['svg', 'html', 'xlsx', 'pdf', 'docx', 'json'].includes(spec.format);
-      inline.append(el('summary', '', 'Anteprima in chat'));
-      let view = el('div', 'omni-preview');
-      inline.append(view);
-      let loaded = false;
-      let show = () => {
-        if (inline.open && !loaded) {
-          loaded = true;
-          try {
-            previewFile(spec, view);
-          } catch (e) {
-            view.append(el('p', 'muted', e.message));
-          }
-        }
-      };
-      inline.ontoggle = show;
-      card.append(inline);
-      node.append(card);
-      show();
-      if (lang === 'nex-file') continue;
-      if (['svg', 'html', 'json', 'csv'].includes(lang)) {
-        let d = el('details', 'omni-code');
-        d.append(
-          el('summary', '', 'Codice sorgente'),
-          el('pre', '', code),
-          btn('Copia codice', () => navigator.clipboard.writeText(code)),
-        );
-        node.append(d);
-        continue;
+      const inline = el('details', 'omni-inline');
+      inline.open = ['svg','xlsx','pdf','docx','json'].includes(spec.format);
+      inline.append(el('summary','','Anteprima in chat'));
+      const view = el('div','omni-preview'); inline.append(view);
+      let loaded=false;
+      const show=()=>{if(inline.open&&!loaded){loaded=true;try{previewFile(spec,view);}catch(e){view.append(el('p','muted',e.message));}}};
+      inline.ontoggle=show;card.append(inline);node.append(card);show();
+      if(lang==='nex-file') continue;
+      if(['svg','json','csv'].includes(lang)){
+        const d=el('details','omni-code');d.append(el('summary','','Codice sorgente'));codeBlock(d,lang,code);node.append(d);continue;
       }
     }
-    let pre = el('pre', '', code);
-    node.append(
-      pre,
-      btn('Copia codice', () => navigator.clipboard.writeText(code)),
-    );
+    codeBlock(node,lang,code);
   }
 }
 let pauseFollow = false,
@@ -1470,7 +1450,7 @@ function catalogSettings(onPick) {
   refresh();
 }
 function experienceSettings() {
-  let b = modal('Esperienza Omni-5.6'),
+  let b = modal('Esperienza Omni-5.7'),
     c = el('div', 'omni5-section');
   b.append(c);
   for (let [k, label, sub] of [
@@ -1774,7 +1754,7 @@ function tools() {
         el(
           'p',
           '',
-          'Le risposte con blocchi HTML possono essere visualizzate in un iframe isolato, senza script o rete.',
+          'HTML, CSS e JavaScript sono mostrati come codice copiabile. Nessuna esecuzione integrata. Le anteprime SVG restano disponibili.',
         ),
       );
     }),
@@ -2112,14 +2092,12 @@ async function runResearch(jobs, signal) {
 }
 function selfCheck(text, refs, calc) {
   const issues = localAudit(text, refs, calc);
-  if ((text.match(/```/g) || []).length % 2) issues.push('blocco di codice aperto');
-  for (const m of text.matchAll(/```(nex-ui|nex-file|json)\n([\s\S]*?)```/g)) {
-    try {
-      if (m[1] === 'nex-ui') parseUI(m[2]);
-      else artifactSpec(m[1], m[2]);
-    } catch {
-      issues.push('blocco ' + m[1] + ' non valido');
-    }
+  for (const block of responseBlocks(text)) {
+    if (block.kind !== 'code') continue;
+    if (!block.closed) {issues.push('blocco di codice aperto');continue;}
+    if (!['nex-ui','nex-file','json'].includes(block.lang)) continue;
+    try {if(block.lang==='nex-ui')parseUI(block.content);else artifactSpec(block.lang,block.content);}
+    catch {issues.push('blocco '+block.lang+' non valido');}
   }
   return [...new Set(issues)];
 }
@@ -2323,7 +2301,7 @@ async function generate(regenerate = false, resume = false) {
       }
     }
     let base =
-        (prefs.adaptive ? CORE_PROMPT : CORE_PROMPT.split('To render a UI')[0]) +
+        (CORE_PROMPT + (prefs.adaptive ? '\n' + UI_PROMPT : '\nDo not emit nex-ui blocks. Use ordinary readable Markdown instead.')) +
         '\n' +
         prefs.system +
         '\n' +
@@ -2950,7 +2928,7 @@ function renderWorkspace() {
   } else {
     panelRow(page, 'even', 'Profili e aspetto', 'Aurora, Minimal, Compatto', profile);
     panelRow(page, 'settings', 'Modelli e intelligenza', 'Vetrina, livelli e Force', () => catalogSettings());
-    panelRow(page, 'even', 'Esperienza Omni-5.6', 'Animazioni, Self Check, Task Engine', experienceSettings);
+    panelRow(page, 'even', 'Esperienza Omni-5.7', 'Animazioni, Self Check, Task Engine', experienceSettings);
     panelRow(page, 'chart', 'Usage e quote', 'Modelli, token, richieste e profili', usagePanel);
     panelRow(page, 'file', 'Archiviazione', 'Spazio e pulizia locale', storagePanel);
     panelRow(page, 'shield', 'Sicurezza e log', 'Accessi e richieste di questo dispositivo', securityPanel);
@@ -3743,38 +3721,23 @@ function appEditor(existing) {
       : 'Sul dispositivo · ' + src.value.length.toLocaleString('it') + ' caratteri';
     try {
       if (mode === 'Diff') diff();
-      if (mode === 'Anteprima' || mode === 'Esegui') {
-        const s = build(),
-          run = mode === 'Esegui';
-        if (run) {
-          status.textContent =
-            'Codice isolato. Non inserire credenziali o dati personali. Passa a Editor per fermarlo.';
-          livePreview(
-            s.format === 'js'
-              ? '<div id="app"></div><script>' + s.content.replace(/<\/script/gi, '<\\/script') + '<\/script>'
-              : s.content,
-            view,
-            {start:true},
-          );
-        } else if (s.format === 'css')
-          miniPreview(
-            '<style>' +
-              s.content +
-              '</style><main><h1>Titolo</h1><p>Paragrafo</p><button>Pulsante</button></main>',
-            view,
-          );
-        else previewFile(s, view);
+      if (mode === 'Anteprima') {
+        const spec = build();
+        if (['html','js','css'].includes(spec.format)) {
+          view.append(el('p','muted','Esecuzione disattivata. Il sorgente è disponibile nell’editor.'));
+          codeBlock(view,spec.format,spec.content);
+        } else previewFile(spec,view);
       }
     } catch (e) {
       report(e);
     }
   }
-  for (const title of ['Editor', 'Anteprima', 'Diff', 'Esegui']) {
+  for (const title of ['Editor', 'Anteprima', 'Diff']) {
     const tab = btn(title, () => display(title));
     tabs.append(tab);
   }
   function changed() {
-    tabs.lastChild.hidden = !['js', 'html'].includes(format.value);
+    tabs.children[1].hidden = ['html','js','css'].includes(format.value);
     display();
   }
   format.onchange = () => {
@@ -3869,6 +3832,7 @@ function appEditor(existing) {
       },
       'primary',
     ),
+    btn('Copia codice', async () => {if(await copySource(src.value))status.textContent='Codice copiato.';}),
     btn('Scarica file', async () => {
       try {
         await downloadFile(build());
