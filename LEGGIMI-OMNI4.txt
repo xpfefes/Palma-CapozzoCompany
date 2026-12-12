@@ -1,0 +1,8 @@
+NEX OMNI4 — aggiornamento frontend
+Carica i 7 file JS/CSS/HTML (app.js, agent.js, intelligence.js, artifacts.js, index.html, style.css, sw.js) nella root di GitHub, sostituendo gli omonimi. Non sostituire config.js, worker.mjs, wrangler.toml o le regole Firebase. Non cambiare account o segreti.
+Aurora, Minimal e Compatto rimangono in Profili e impostazioni. Anteprime in chat: SVG, HTML statico isolato, JSON, tabella Excel, testo Word/PDF (non impaginazione esatta). Disegno vettoriale SVG tramite LLM, non generazione fotografica.
+Strumenti > Ricerca agentica: autorizza esplicitamente le fonti pubbliche; Deep Research opzionale e limitato a due chiamate di ricerca per richieste esplicite. AutoCompact semantico e mantenimento schermo acceso sono opzionali in Profili e impostazioni. AutoCompact usa estratti precompressi e una chiamata AI extra, non tutta la cronologia.
+Checkpoint locale durante lo streaming; Strumenti > Recupera generazione dopo riapertura, solo se la vecchia sessione è terminata. Se la chat non corrisponde più, scarica il testo. iOS può sospendere/terminare la PWA: nessuna garanzia di esecuzione a schermo spento o app chiusa.
+64K output e backend restano invariati. Nessun nuovo servizio, nessun addebito automatico introdotto; si applicano quote API esistenti.
+
+Omni4.1: menu Intelligenza compatto ancorato ad AUTO e al pulsante effort, applicazione immediata e sottomenu modello nello stesso pannello. Impostazioni modello bloccate durante la generazione. Carica tutti e sette i file se provieni dalla V3. Non toccare config.js o il Worker.
