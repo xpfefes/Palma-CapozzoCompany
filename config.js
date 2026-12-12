@@ -8,7 +8,7 @@ window.NEX_CONFIG = {
     messagingSenderId: "59087010457",
     appId: "1:59087010457:web:47720835aec34250935608"
   },
-  worker: "",
+  worker: "https://nex-chat.chefsium104.workers.dev",
   room: "nex",
   extraTextModels: []
 };

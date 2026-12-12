@@ -1,6 +1,7 @@
-name = "nex-chat-proxy"
+name = "nex-chat"
 main = "worker.mjs"
 compatibility_date = "2025-01-01"
+workers_dev = true
 # Do not configure paid plans automatically. Set real values before deploying.
 [vars]
 APP_ORIGIN = "https://xpfefes.github.io"
