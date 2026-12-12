@@ -1,5 +1,209 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101114"><meta name="apple-mobile-web-app-capable" content="yes"><title>NEX Omni-5</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css?v=5"></head><body>
-<div id="app"><aside id="sidebar"><header><b>NEX <span class="muted">Chat</span></b><button id="closeSide" class="icon">×</button></header><button id="newChat" class="primary">＋ Nuova chat</button><input id="search" placeholder="Cerca conversazioni" aria-label="Cerca conversazioni"><div id="chats"></div><footer><button id="profileBtn">◉ Profili e impostazioni</button><button id="toolsBtn">✦ Strumenti e conoscenza</button><button id="deleteAll" class="danger">Elimina tutte le chat</button></footer></aside><div id="shade" hidden></div><main><header class="top"><button id="menu" class="icon" aria-label="Apri menu">☰</button><button id="modelBtn" class="modelTop" aria-haspopup="dialog" aria-expanded="false"><b id="topModel">AUTO</b><span class="muted">Omni-5</span></button><div class="spacer"></div><span id="status" class="status">Locale</span><button id="temporaryBtn" class="icon" aria-label="Chat temporanea" aria-pressed="false"></button><button id="newTop" class="icon" aria-label="Nuova chat">＋</button></header><div id="tempBanner" hidden>Chat temporanea · non salvata né condivisa</div><section id="thread" aria-label="Conversazione"></section><section id="workspace" hidden aria-label="Workspace"></section><button id="jumpBottom" class="jump-bottom" hidden aria-label="Vai in fondo">↓</button><div class="composerWrap"><div id="notice" role="status"></div><div id="metrics" class="metrics" aria-label="Metriche generazione"><span id="speedMetric">— t/s</span><button type="button" class="metric-context" id="ctxButton" aria-label="Dettagli contesto"><i id="ctxRing" class="ctx-ring" aria-hidden="true"></i><span id="ctxMetric">CTX —</span></button><button type="button" id="rpmMetric" aria-label="Usage e quote">RPM — / 40</button></div><div id="attachments"></div><form id="composer"><textarea id="prompt" placeholder="Chiedi qualsiasi cosa" rows="1" aria-label="Messaggio"></textarea><div class="actions"><button type="button" class="icon" id="attach" aria-label="Allega file">＋</button><input type="file" id="file" hidden multiple accept="image/*,.pdf,.txt,.md,.csv,.json,.html,.js,.py,.xml,.log,.docx,.xlsx,.svg"><button type="button" id="imageAttach" class="icon" aria-label="Allega immagine"></button><input id="imageFile" type="file" accept="image/*" hidden><button type="button" id="effortBtn" class="pill" aria-haspopup="dialog" aria-expanded="false">AUTO</button><button type="button" id="agentBtn" class="pill" aria-pressed="false">✦ Strumenti</button><button type="button" id="ragBtn" class="pill" aria-pressed="false">RAG</button><div class="spacer"></div><button type="button" id="mic" class="icon" aria-label="Dettatura">♩</button><button id="send" class="send" aria-label="Invia">↑</button></div></form><div class="disclaimer">NEX può commettere errori. Verifica le informazioni importanti.</div></div><nav id="tabbar" role="tablist" aria-label="Navigazione"></nav></main></div>
-<dialog id="modal"><header><b id="modalTitle"></b><button id="closeModal" class="icon" aria-label="Chiudi">×</button></header><div id="modalBody"></div></dialog>
-<dialog id="intelligenceMenu" aria-label="Seleziona modello e intelligenza"><div id="intelligenceContent"></div></dialog>
-<template id="empty"><div class="empty"><div class="orb" aria-hidden="true"><svg viewBox="0 0 48 48" width="36" height="36"><path d="M11 35V13l26 22V13" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></div><h1>Come posso aiutarti?</h1><p>Il vostro spazio condiviso.</p><div class="suggestions"><button data-suggest="Aiutami a progettare un'app">✦ Progetta qualcosa</button><button data-suggest="Spiegami un concetto difficile">◈ Impara qualcosa</button><button data-suggest="Aiutami a scrivere codice">⌘ Scrivi codice</button></div></div></template><script src="config.js"></script><script type="module" src="app.js?v=5"></script></body></html>
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#101114" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>NEX Omni-5.6 — Live Experience</title>
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="object-src 'none'; base-uri 'none'; form-action 'none'; frame-src about:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"
+    />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="style.css?v=56" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <header>
+          <b>NEX <span class="muted">Omni-5.6</span></b
+          ><button id="closeSide" class="icon">×</button>
+        </header>
+        <button id="newChat" class="primary">Nuova chat</button
+        ><input id="search" placeholder="Cerca in NEX" aria-label="Cerca in NEX" />
+        <button id="archiveBtn">Archivio</button>
+        <div id="chats"></div>
+        <footer>
+          <button id="profileBtn">Profili e impostazioni</button
+          ><button id="toolsBtn">Strumenti e conoscenza</button
+          ><button id="deleteAll" class="danger">Elimina tutte le chat</button>
+        </footer>
+      </aside>
+      <div id="shade" hidden></div>
+      <main>
+        <header class="top">
+          <button id="menu" class="icon" aria-label="Apri menu">☰</button
+          ><button id="modelBtn" class="modelTop" aria-haspopup="dialog" aria-expanded="false">
+            <b id="topModel">AUTO</b><span class="muted">Omni-5.6</span>
+          </button>
+          <div class="spacer"></div>
+          <span id="status" class="status">Locale</span
+          ><button id="temporaryBtn" class="icon" aria-label="Chat temporanea" aria-pressed="false"></button
+          ><button id="newTop" class="icon" aria-label="Nuova chat">＋</button>
+        </header>
+        <div id="tempBanner" hidden>Chat temporanea · non salvata né condivisa</div>
+        <section id="thread" aria-label="Conversazione"></section>
+        <section id="workspace" hidden aria-label="Workspace"></section>
+        <button id="jumpBottom" class="jump-bottom" hidden aria-label="Vai in fondo">↓</button>
+        <div class="composerWrap">
+          <div id="notice" role="status"></div>
+          <div id="metrics" class="metrics" aria-label="Metriche generazione">
+            <span id="speedMetric">— t/s</span
+            ><button type="button" class="metric-context" id="ctxButton" aria-label="Dettagli contesto">
+              <i id="ctxRing" class="ctx-ring" aria-hidden="true"></i><span id="ctxMetric">CTX —</span></button
+            ><button type="button" id="rpmMetric" aria-label="Usage e quote">Quote</button>
+          </div>
+          <div id="attachments"></div>
+          <form id="composer">
+            <textarea id="prompt" placeholder="Chiedi qualsiasi cosa" rows="1" aria-label="Messaggio"></textarea>
+            <div class="actions">
+              <button type="button" class="icon" id="attach" aria-label="Allega file">＋</button
+              ><input
+                type="file"
+                id="file"
+                hidden
+                multiple
+                accept="image/*,.pdf,.txt,.md,.csv,.json,.html,.css,.js,.py,.xml,.log,.docx,.xlsx,.svg"
+              /><button type="button" id="imageAttach" class="icon" aria-label="Allega immagine"></button
+              ><input id="imageFile" type="file" accept="image/*" hidden /><button
+                type="button"
+                id="effortBtn"
+                class="pill"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+              >
+                AUTO</button
+              ><button type="button" id="agentBtn" class="pill" aria-pressed="false">Strumenti</button
+              ><button type="button" id="ragBtn" class="pill" aria-pressed="false">RAG</button>
+              <div class="spacer"></div>
+              <button type="button" id="mic" class="icon" aria-label="Dettatura">♩</button
+              ><button id="send" class="send" aria-label="Invia">↑</button>
+            </div>
+          </form>
+          <div class="disclaimer">NEX può commettere errori. Verifica le informazioni importanti.</div>
+        </div>
+        <nav id="tabbar" role="tablist" aria-label="Navigazione"></nav>
+      </main>
+    </div>
+    <dialog id="modal">
+      <header><b id="modalTitle"></b><button id="closeModal" class="icon" aria-label="Chiudi">×</button></header>
+      <div id="modalBody"></div>
+    </dialog>
+    <dialog id="intelligenceMenu" aria-label="Seleziona modello e intelligenza">
+      <div id="intelligenceContent"></div>
+    </dialog>
+    <template id="empty"
+      ><div class="empty">
+        <div class="orbit-wrap" aria-hidden="true">
+          <svg class="ribbons" viewBox="0 0 210 154" fill="none" stroke="currentColor">
+            <ellipse cx="105" cy="77" rx="91" ry="29.0" transform="rotate(-26.0 105 77)" opacity="0.15" />
+            <ellipse cx="105" cy="77" rx="91" ry="30.6" transform="rotate(-23.45 105 77)" opacity="0.17" />
+            <ellipse cx="105" cy="77" rx="91" ry="32.2" transform="rotate(-20.9 105 77)" opacity="0.19" />
+            <ellipse cx="105" cy="77" rx="91" ry="33.8" transform="rotate(-18.35 105 77)" opacity="0.21" />
+            <ellipse cx="105" cy="77" rx="91" ry="35.4" transform="rotate(-15.8 105 77)" opacity="0.23" />
+            <ellipse cx="105" cy="77" rx="91" ry="37.0" transform="rotate(-13.25 105 77)" opacity="0.25" />
+            <ellipse
+              cx="105"
+              cy="77"
+              rx="91"
+              ry="38.6"
+              transform="rotate(-10.700000000000001 105 77)"
+              opacity="0.27"
+            />
+            <ellipse
+              cx="105"
+              cy="77"
+              rx="91"
+              ry="40.2"
+              transform="rotate(-8.150000000000002 105 77)"
+              opacity="0.29"
+            />
+            <ellipse
+              cx="105"
+              cy="77"
+              rx="91"
+              ry="41.8"
+              transform="rotate(-5.600000000000001 105 77)"
+              opacity="0.31"
+            />
+            <ellipse
+              cx="105"
+              cy="77"
+              rx="91"
+              ry="43.4"
+              transform="rotate(-3.0500000000000007 105 77)"
+              opacity="0.33"
+            />
+            <ellipse cx="105" cy="77" rx="91" ry="45.0" transform="rotate(-0.5 105 77)" opacity="0.35" />
+            <ellipse
+              cx="105"
+              cy="77"
+              rx="91"
+              ry="46.6"
+              transform="rotate(2.049999999999997 105 77)"
+              opacity="0.37"
+            />
+            <ellipse
+              cx="105"
+              cy="77"
+              rx="91"
+              ry="48.2"
+              transform="rotate(4.599999999999998 105 77)"
+              opacity="0.39"
+            />
+            <ellipse
+              cx="105"
+              cy="77"
+              rx="91"
+              ry="49.8"
+              transform="rotate(7.149999999999999 105 77)"
+              opacity="0.41"
+            />
+            <ellipse
+              cx="105"
+              cy="77"
+              rx="91"
+              ry="51.400000000000006"
+              transform="rotate(9.699999999999996 105 77)"
+              opacity="0.43"
+            />
+            <ellipse cx="105" cy="77" rx="91" ry="53.0" transform="rotate(12.25 105 77)" opacity="0.45" />
+            <ellipse
+              cx="105"
+              cy="77"
+              rx="91"
+              ry="54.6"
+              transform="rotate(14.799999999999997 105 77)"
+              opacity="0.47"
+            />
+          </svg>
+          <div class="orb">
+            <svg viewBox="0 0 48 48" width="36" height="36">
+              <path
+                d="M11 35V13l26 22V13"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </div>
+        </div>
+        <p class="brand">NEX Omni-5.6</p>
+        <h1>Come posso aiutarti?</h1>
+        <p>Live Experience</p>
+        <div class="suggestions">
+          <button data-suggest="Aiutami a progettare un'app">Progetta</button
+          ><button data-suggest="Spiegami un concetto difficile">Impara</button
+          ><button data-suggest="Aiutami a scrivere codice">Programma</button>
+        </div>
+      </div></template
+    >
+    <script src="config.js"></script>
+    <script type="module" src="app.js?v=56"></script>
+  </body>
+</html>
