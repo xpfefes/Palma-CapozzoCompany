@@ -1,0 +1,13 @@
+name = "nex-chat-proxy"
+main = "worker.mjs"
+compatibility_date = "2025-01-01"
+# Do not configure paid plans automatically. Set real values before deploying.
+[vars]
+APP_ORIGIN = "https://xpfefes.github.io"
+FIREBASE_WEB_API_KEY = "AIzaSyCIYMA7cj6252N-fAoSh06A_lkrOgE-QU0"
+ALLOWED_UIDS = "StcHMPXi0AcC0vlUPmZtuDklrif1"
+NVIDIA_MODELS = "thinkingmachines/inkling-2-small,moonshotai/kimi-k3.1-pro,nvidia/nemotron-3.5-super-vl-120b-a12b,minimaxai/minimax-m3.1-flash,z-ai/glm-5.3-flash"
+GROQ_MODELS = ""
+OPENROUTER_MODELS = ""
+CUSTOM_MODELS = ""
+CUSTOM_BASE_URL = ""

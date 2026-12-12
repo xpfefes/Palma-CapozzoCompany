@@ -1,3 +1,14 @@
-// Firebase web configuration is public; never put AI API keys here.
-window.NEX_CONFIG = { firebase: null, worker: "", room: "nex" };
-// Example: firebase: {apiKey:"...",authDomain:"PROJECT.firebaseapp.com",projectId:"PROJECT",appId:"..."}, worker:"https://nex-proxy.YOUR.workers.dev"
+// Firebase public web configuration. Never put AI API keys here.
+window.NEX_CONFIG = {
+  firebase: {
+    apiKey: "AIzaSyCIYMA7cj6252N-fAoSh06A_lkrOgE-QU0",
+    authDomain: "palma-capozzocompany.firebaseapp.com",
+    projectId: "palma-capozzocompany",
+    storageBucket: "palma-capozzocompany.firebasestorage.app",
+    messagingSenderId: "59087010457",
+    appId: "1:59087010457:web:47720835aec34250935608"
+  },
+  worker: "",
+  room: "nex",
+  extraTextModels: []
+};

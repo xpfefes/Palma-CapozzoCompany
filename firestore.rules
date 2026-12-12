@@ -1,7 +1,7 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function member() { return request.auth != null && request.auth.uid in ['REPLACE_GIUSEPPE_UID', 'REPLACE_DAVIDE_UID']; }
+    function member() { return request.auth != null && request.auth.uid == 'StcHMPXi0AcC0vlUPmZtuDklrif1'; }
     match /rooms/nex/chats/{chat} {
       allow read, delete: if member();
       allow create, update: if member() && request.resource.data.id == chat && request.resource.data.messages is list && request.resource.data.title is string;
