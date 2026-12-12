@@ -1,7 +1,7 @@
 # NEX Chat V2 · Palma-CapozzoCompany
 
 ## Aggiornamento del repository già esistente
-
+…
 1. Estrai questo ZIP. Carica i file della cartella estratta nella radice di `xpfefes/Palma-CapozzoCompany` su GitHub, sostituendo quelli V1 (inclusi `app.js`, `style.css`, `index.html`, `sw.js`, `config.js`, i nuovi `agent.js` e `artifacts.js`). Mantieni GitHub Pages su main / root.
 2. Il file `config.js` contiene già la configurazione pubblica del progetto Firebase `palma-capozzocompany`. Il campo `worker` è vuoto: inserisci l'URL HTTPS del Worker dopo averlo distribuito. Se hai già impostato un Worker, mantieni il suo indirizzo aggiornando il codice Worker alla V2. Non pubblicare mai password, token o API key NVIDIA.
 3. Le regole Firestore già pubblicate sono compatibili: nessuna migrazione delle chat. `firestore.rules` è incluso come copia di riferimento, già adattata all'UID condiviso. Non rendere pubblico il database. Mantieni Spark. Authentication Email/Password e il dominio xpfefes.github.io devono essere attivi. Entrambi possono accedere con le credenziali dell'account dedicato; impostate nomi diversi nel profilo locale (non identificazione certificata). Chiunque abbia le credenziali può leggere/eliminare tutte le chat condivise.
