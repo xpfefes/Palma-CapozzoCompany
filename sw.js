@@ -1,8 +1,10 @@
-const CACHE = 'nex-shell-omni67-svg-nara2';
+const CACHE = 'nex-shell-omni67-vision3';
 const ASSETS = [
   './',
   './index.html',
   './style.css?v=67',
+  './app.js?v=67vision',
+  './model-caps.js?v=67vision',
   ...['app', 'agent', 'intelligence', 'artifacts', 'omni-shell', 'model-caps', 'quota', 'task', 'themes', 'sync-state', 'context65'].map(
     (x) => './' + x + '.js?v=67',
   ),

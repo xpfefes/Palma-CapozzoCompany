@@ -521,6 +521,13 @@ export default {
         payload.tool_choice = 'auto';
       }
       const cap = capability(provider, data.model, modelMeta);
+      // Do not let an explicitly text-only Credits model silently discard images.
+      // Unknown catalog capability can still be tried by an explicitly selected client.
+      const imageCount=data.messages.reduce((n,m)=>n+(Array.isArray(m.content)?m.content.filter(p=>p.type==='image_url').length:0),0);
+      if(['groq','openrouter','nara'].includes(provider)&&imageCount&&cap.visionDeclared&&!cap.vision)
+        return reply({error:'Questo modello non supporta immagini. Seleziona AUTO sullo stesso provider.'},400);
+      if(cap.maxImages&&imageCount>cap.maxImages)
+        return reply({error:'Il modello accetta al massimo '+cap.maxImages+' immagini per richiesta.'},400);
       const requested = provider==='nara' ? 0 :
         data.quotaProbe && provider === 'groq' ? 512 : data.kind === 'compact' ? 2048 : payload.max_tokens;
       payload.max_tokens = Math.min(requested, cap.maxTokens ?? requested);

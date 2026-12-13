@@ -4,7 +4,7 @@ import { THEMES, themeIds } from './themes.js?v=67';
 import { planTurn, localAudit } from './task.js?v=67';
 import { groqSnapshot, groqField, groqLocalEstimate } from './quota.js?v=67';
 import { icon, iconize, iconButton, replaceExact, copySource } from './omni-shell.js?v=67';
-import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE } from './model-caps.js?v=67';
+import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE, creditCandidates, fitVisionImages } from './model-caps.js?v=67vision';
 import {
   MODELS,
   VISION_MODELS,
@@ -127,7 +127,7 @@ function contextState(){
   const previous=c?.messages?.at(-1);
   const saved=!busy&&!$('prompt')?.value.trim()&&!attachments.length&&previous?.role==='assistant'&&previous.metrics&&(!previous.workmode||previous.workmode===mode)?previous.metrics:null;
   const m=activeMetric||saved;
-  const cap=m ? (m.context??null) : (prefs.autoModel&&prefs.provider==='nvidia'?null:capFor(prefs.provider,prefs.model,prefs.mode).contextTokens??null);
+  const cap=m ? (m.context??null) : (prefs.autoModel?null:capFor(prefs.provider,prefs.model,prefs.mode).contextTokens??null);
   const threshold=effectiveInputLimit(mode,cap);
   if(m && (Number.isFinite(m.input)||Number.isFinite(m.usage?.prompt_tokens))){
     const u=m.usage||{}, input=u.prompt_tokens??m.input??0,out=u.completion_tokens??m.estimatedTokens??Math.ceil((m.chars||0)/4);
@@ -142,7 +142,7 @@ function contextState(){
     if(draft.trim()||attachments.length)entries.push(historyMessage({role:'user',text:draft,attachments}));
     const estimate=estimateMessages(entries);input=estimate.n;images=estimate.images;draftEstimateCache={key,input,images};
   }
-  return {model:prefs.autoModel&&prefs.provider==='nvidia'?'AUTO':prefs.model||'AUTO',mode,local,threshold,cap,input,out:0,total:input,exact:false,inputExact:false,outExact:false,m:null,source:'Stima prossima richiesta · prima della compressione',images};
+  return {model:prefs.autoModel?'AUTO · '+providers[prefs.provider]:prefs.model||'AUTO',mode,local,threshold,cap,input,out:0,total:input,exact:false,inputExact:false,outExact:false,m:null,source:'Stima prossima richiesta · prima della compressione',images};
 }
 function metricStart(messages, cap, model, provider) {
   let p = promptEstimate(messages);
@@ -295,8 +295,8 @@ function applyPrefs() {
     ? prefs.layout
     : 'aurora';
   $('topModel').textContent =
-    prefs.provider === 'nvidia' && prefs.autoModel
-      ? 'AUTO'
+    prefs.autoModel
+      ? (prefs.provider==='nvidia'?'AUTO':'AUTO · '+providers[prefs.provider])
       : prefs.model?.split('/').at(-1) || providers[prefs.provider];
   $('effortBtn').textContent = preferredEfforts().includes(prefs.effort)
     ? LABELS[prefs.effort] || 'AUTO'
@@ -1136,12 +1136,13 @@ function modelName(id) {
     .replace(/-/g, ' ');
 }
 function modelLabel() {
-  return prefs.autoModel && prefs.provider === 'nvidia'
-    ? 'AUTO'
+  return prefs.autoModel
+    ? (prefs.provider==='nvidia'?'AUTO':'AUTO · '+providers[prefs.provider])
     : modelName(prefs.model) || providers[prefs.provider];
 }
 function setModel(provider, x) {
   if (busy) return false;
+  const previousProvider=prefs.provider;
   if (x?.selectable === false) return false;
   if (
     x?.approvalRequired &&
@@ -1157,7 +1158,7 @@ function setModel(provider, x) {
     model: x?.id || '',
     confirmedModel: x?.approvalRequired ? x.id : '',
     mode: provider !== 'nvidia' && /^openai\/gpt-oss-(20b|120b)$/.test(x?.id || '') ? 'oss' : 'none',
-    vision: !!x && capFor(provider, x.id, 'none').vision,
+    vision: false, // explicit manual override only; capability is read live
   });
   if (!prefs.forceEffort && !allowedEfforts(auto, provider, prefs.model, prefs.mode).includes(prefs.effort))
     prefs.effort = 'auto';
@@ -1166,6 +1167,7 @@ function setModel(provider, x) {
       preferredEfforts().find((x) => allowedEfforts(auto, provider, prefs.model, prefs.mode).includes(x)) ||
       'auto';
   liveMetric = null;
+  if(previousProvider!==provider){lastBlock=null;notice('Provider · '+providers[provider]);}
   if (x && !favoriteIds().includes(provider + ':' + x.id))
     prefs.favorites = [...favoriteIds(), provider + ':' + x.id];
   if (provider === 'groq') {prefs.groqQuotaModel=prefs.model;groqQuota = quotaForModel(prefs.model);}
@@ -1213,7 +1215,7 @@ function models(event, onPick, initial) {
     top.classList.add('intelligence-model');
     body.append(top, el('div', 'intelligence-divider'), el('div', 'intelligence-caption', 'Intelligenza'));
     let allow = allowedEfforts(
-      prefs.autoModel && prefs.provider === 'nvidia',
+      prefs.autoModel,
       prefs.provider,
       prefs.model,
       prefs.mode,
@@ -1242,16 +1244,10 @@ function models(event, onPick, initial) {
     intelligencePage = 'favorites';
     body.replaceChildren();
     body.append(row('Modelli', quick, { mark: '‹' }), el('div', 'intelligence-divider'));
-    if (prefs.showAutoModel !== false)
-      body.append(
-        row(
-          'AUTO',
-          () => {
-            if (setModel('nvidia', null)) finish();
-          },
-          { mark: prefs.autoModel && prefs.provider === 'nvidia' ? '✓' : '' },
-        ),
-      );
+    if (prefs.showAutoModel !== false) {
+      const available=['nvidia',...['groq','openrouter','nara'].filter(p=>p===prefs.provider||(p==='groq'?groqKey():altKey(p))||favoriteIds().some(k=>k.startsWith(p+':')))];
+      for(const p of available)body.append(row(p==='nvidia'?'AUTO · NVIDIA':'AUTO · '+providers[p],()=>{if(setModel(p,null))finish();},{mark:prefs.autoModel&&prefs.provider===p?'✓':'',sub:'Selezione automatica su questo provider'}));
+    }
     let list = el('div', 'favorite-list'),
       status = el('p', 'intelligence-caption', 'Aggiornamento…');
     body.append(list, status, row('Tutti i modelli', settings, { mark: '›' }));
@@ -1353,6 +1349,7 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
   catalog.append(
     search,
     btn('Aggiorna catalogo', () => refresh(), 'outline'),
+    btn('Usa AUTO su questo provider',()=>{if(provider.value==='custom')return notice('Per Custom API seleziona un modello.');if(setModel(provider.value,null)){$('modal').close();onPick?.();}},'outline'),
     status,
     el('small', 'muted', '¹ Profilo ereditato da Omni-5. Verifica il supporto con il provider.'),
     results,
@@ -1400,7 +1397,7 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
           if (!set.has(k) && k === prefs.provider + ':' + prefs.model) {
             showAuto.checked = true;
             prefs.showAutoModel = true;
-            setModel('nvidia', null);
+            setModel(p==='custom'?'nvidia':p, null);
           }
           save('nex-prefs', prefs);
           draw();
@@ -1427,6 +1424,9 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
       );
       use.disabled = x.selectable === false;
       card.append(desc, star, use);
+      if(['groq','nara','openrouter'].includes(p)&&x.selectable===true&&!caps.visionKnown&&!caps.visionDeclared&&!caps.vision){
+        card.append(btn('Vision manuale',()=>{if(!confirm('Il catalogo non dichiara Vision. Hai verificato che questo modello accetti immagini?'))return;if(setModel(p,x)){prefs.vision=true;applyPrefs();$('modal').close();onPick?.();}},'outline'));
+      }
       results.append(card);
     }
   }
@@ -2155,13 +2155,6 @@ async function generate(regenerate = false, resume = false) {
   if (!prefs.autoModel && !prefs.model) return models();
   if (!cfg.worker || !cloud || !user)
     return notice('API non connesse: configura il backend. Nessuna risposta simulata.');
-  if (
-    attachments.some((a) => a.type === 'image') &&
-    !prefs.autoModel &&
-    !prefs.vision &&
-    !capFor(prefs.provider, prefs.model, prefs.mode).vision
-  )
-    return notice('Seleziona AUTO o un modello Vision prima di inviare immagini.');
   if (/gsk_[\w-]{10,}|nvapi-[\w-]{10,}|sk-(?:or-v1|nry)-[\w-]{10,}/.test(text)) return notice('Rimuovi la chiave dal testo. Usa Connettori.');
   try {
     ensureNoKey(attachments.filter((a) => a.type === 'text'));
@@ -2234,7 +2227,8 @@ async function generate(regenerate = false, resume = false) {
       hasImage = ctx.recent.slice(-4).some((m) => (m.attachments || []).some((a) => a.type === 'image')),
       provider = prefs.provider,
       candidates = [prefs.model],
-      usingAuto = provider === 'nvidia' && prefs.autoModel;
+      usingAuto = prefs.autoModel;
+    const creditProvider=['groq','nara','openrouter'].includes(provider);
     if (
       hasImage &&
       provider === 'nvidia' &&
@@ -2243,7 +2237,7 @@ async function generate(regenerate = false, resume = false) {
       !prefs.vision
     )
       usingAuto = true;
-    if (usingAuto) {
+    if (usingAuto && provider==='nvidia') {
       if (!catalogCache || Date.now() - catalogAt > 300000) {
         notice('Controllo modelli disponibili…');
         try {
@@ -2276,6 +2270,15 @@ async function generate(regenerate = false, resume = false) {
         throw Error('Nessun modello AUTO autorizzato e disponibile. Controlla NVIDIA_MODELS nel Worker.');
       }
     }
+    if (creditProvider && (hasImage||usingAuto)) {
+      notice('Controllo modelli '+providers[provider]+'…');
+      let rows;
+      try { rows=await loadCatalog(provider,false,aborter.signal); }
+      catch(e){if(aborter.signal.aborted)throw e;throw Error('Catalogo '+providers[provider]+' non disponibile: '+e.message);}
+      candidates=creditCandidates(rows,{provider,selected:prefs.model,auto:usingAuto,images:hasImage,manualVision:prefs.vision,effort:prefs.effort,favorites:favoriteIds()});
+      if(!candidates.length)throw Error(hasImage?'Nessun modello Vision verificato su '+providers[provider]+'. Seleziona un modello Vision dal catalogo (o Vision manuale se il supporto è noto). Nessun passaggio a NVIDIA.':'Nessun modello chat disponibile su '+providers[provider]+'.');
+      if(candidates[0]!==prefs.model){usingAuto=true;activity.push('AUTO · '+providers[provider]+' · '+candidates[0]);}
+    }
     if (!usingAuto && !modelMetadata.has(provider + ':' + prefs.model)) {
       try {
         await loadCatalog(provider, false, aborter.signal);
@@ -2283,7 +2286,7 @@ async function generate(regenerate = false, resume = false) {
         if (aborter.signal.aborted) throw e;
       }
     }
-    if (hasImage && !usingAuto && !prefs.vision && !capFor(provider, prefs.model, prefs.mode).vision)
+    if (hasImage && !creditProvider && !usingAuto && !prefs.vision && !capFor(provider, prefs.model, prefs.mode).vision)
       throw Error('Seleziona un modello Vision per questo allegato.');
     let selected = candidates[0],
       sourceRefs = [];
@@ -2356,7 +2359,7 @@ async function generate(regenerate = false, resume = false) {
       for (let a of m.attachments || [])
         if (a.type === 'text') content += dataBlock('attachment', { name: a.name, text: a.text });
       let imgs = ctx.recent.slice(-4).includes(m) ? (m.attachments || []).filter((a) => a.type === 'image') : [];
-      if (imgs.length && (usingAuto || prefs.vision || capFor(provider, selected, prefs.mode).vision))
+      if (imgs.length)
         content = [
           { type: 'text', text: content },
           ...imgs.map((a) => ({ type: 'image_url', image_url: { url: a.data } })),
@@ -2470,11 +2473,14 @@ async function generate(regenerate = false, resume = false) {
       checks = [],
       continuations = 0;
     async function infer(kind, bodyMessages) {
-      const mode = provider === 'groq' && /^openai\/gpt-oss-(20b|120b)$/.test(selected) ? 'oss' : prefs.mode;
+      const mode = provider !== 'nvidia' && /^openai\/gpt-oss-(20b|120b)$/.test(selected) ? 'oss' : (provider===prefs.provider&&selected===prefs.model?prefs.mode:'none');
       const cap = capFor(provider, selected, mode);
+      if(provider==='groq'){prefs.groqQuotaModel=selected;groqQuota=quotaForModel(selected);}
       actualEffort =
-        prefs.forceEffort && !fallback ? prefs.effort : chooseEffort(cap, prefs.effort, usingAuto && !fallback);
-      const fitted=fitMessages(bodyMessages,effectiveInputLimit(workMode(),cap.contextTokens),{summarize:prefs.compact});
+        prefs.forceEffort && !fallback && !usingAuto ? prefs.effort : chooseEffort(cap, prefs.effort, usingAuto && !fallback);
+      const images=fitVisionImages(bodyMessages,cap.maxImages);
+      if(images.omitted)activity.push('Vision · '+images.omitted+' immagini precedenti non reinviate per il limite del modello');
+      const fitted=fitMessages(images.messages,effectiveInputLimit(workMode(),cap.contextTokens),{summarize:prefs.compact});
       bodyMessages=fitted.messages;
       metricStart(bodyMessages, cap, selected, provider);
       if(fitted.omitted||fitted.trimmed){activity.push('AutoCompact finale · '+fitted.omitted+' messaggi · '+fitted.saved+' token stimati recuperati'+(fitted.trimmed?' · testo eccezionalmente lungo estratto':''));}
@@ -2509,7 +2515,7 @@ async function generate(regenerate = false, resume = false) {
           kind,
           fallback,
           outputHint,
-          forceEffort: !fallback && prefs.forceEffort,
+          forceEffort: !fallback && !usingAuto && prefs.forceEffort,
         },
         aborter.signal,
         true,
@@ -2819,6 +2825,7 @@ function groqSettings() {
       },
       'primary',
     ),
+    btn('Usa AUTO · Groq',()=>{if(setModel('groq',null)){$('modal').close();switchTab('chat');}}),
     btn('Configura fallback', fallbackSettings),
     btn('Rimuovi chiave', () => {
       sessionStorage.removeItem(groqSlot());
@@ -3304,17 +3311,18 @@ async function allowFallback(hasImage) {
   const ids = favoriteIds()
     .filter((x) => x.startsWith('groq:'))
     .map((x) => x.slice(5));
-  if (!ids.length) return null;
+  if (!ids.length && !hasImage) return null;
   let models;
   try {
     models = await loadCatalog('groq', false, aborter.signal);
   } catch {
     return null;
   }
-  const usable = models.filter((x) => x.selectable && ids.includes(x.id) && (!hasImage || x.cap?.vision));
+  const usable = models.filter((x) => x.selectable && (!hasImage || capFor('groq',x.id,'none').vision));
   let next = usable.find((x) => x.id === prefs.fallbackModel);
-  if (prefs.fallback === 'auto' && user && prefs.fallbackOwner === user.uid) return next?.id;
-  next = next || usable[0];
+  if (prefs.fallback === 'auto' && user && prefs.fallbackOwner === user.uid && next) return next.id;
+  // A different model is not silently authorized by the previous fallback choice.
+  next = next || usable.find(x=>ids.includes(x.id)) || (hasImage?usable[0]:null);
   return next &&
     confirm('Quota NVIDIA raggiunta. Inviare questa richiesta, contesto e allegati a Groq con ' + next.id + '?')
     ? next.id
@@ -4272,7 +4280,7 @@ function altSettings(provider){
   if(nara&&altKey(provider)!==v)await revokeNara();
   (remember.checked?localStorage:sessionStorage).setItem(altSlot(provider),v);(remember.checked?sessionStorage:localStorage).removeItem(altSlot(provider));key.value='';clearAltCatalog(provider);
   try{const items=await loadCatalog(provider,true);b.append(el('p','muted',nara?'Chiave verificata: '+items.length+' modelli nel catalogo, '+items.filter(x=>x.selectable).length+' compatibili con la chat.':items.filter(x=>x.selectable).length+' modelli gratuiti selezionabili.'));}catch(e){b.append(el('p','muted',e.message));}
- },'primary'),btn(nara?'Tutti i modelli':'Modelli e preferiti',()=>catalogSettings(undefined,provider)),btn(nara?'Scegli un modello':'Usa un modello gratuito',async()=>{try{let items=await loadCatalog(provider,true);if(!nara)items=items.filter(x=>x.selectable);const q=modal(nara?'Catalogo NaraRouter':'Modelli gratuiti');if(!items.length)q.append(el('p','muted',nara?'La chiave non restituisce alcun modello.':'Nessun modello a costo zero verificato.'));for(const m of items){const label=modelName(m.id)+(nara?(m.selectable===false?' · Non chat / non disponibile':m.zeroPriceVerified?' · Prezzo zero':' · Quota account'):'');const item=btn(label,()=>{if(!setModel(provider,m))return;prefs.effort='auto';prefs.favorites=[...new Set([...favoriteIds(),provider+':'+m.id])];applyPrefs();$('modal').close();switchTab('chat');});item.disabled=m.selectable===false;q.append(item);}}catch(e){notice(e.message);}}),btn('Rimuovi chiave',async()=>{if(nara)await revokeNara();localStorage.removeItem(altSlot(provider));sessionStorage.removeItem(altSlot(provider));clearAltCatalog(provider);$('modal').close();}));
+ },'primary'),btn('Usa AUTO · '+providers[provider],()=>{if(setModel(provider,null)){$('modal').close();switchTab('chat');}}),btn(nara?'Tutti i modelli':'Modelli e preferiti',()=>catalogSettings(undefined,provider)),btn(nara?'Scegli un modello':'Usa un modello gratuito',async()=>{try{let items=await loadCatalog(provider,true);if(!nara)items=items.filter(x=>x.selectable);const q=modal(nara?'Catalogo NaraRouter':'Modelli gratuiti');if(!items.length)q.append(el('p','muted',nara?'La chiave non restituisce alcun modello.':'Nessun modello a costo zero verificato.'));for(const m of items){const label=modelName(m.id)+(nara?(m.selectable===false?' · Non chat / non disponibile':m.zeroPriceVerified?' · Prezzo zero':' · Quota account'):'');const item=btn(label,()=>{if(!setModel(provider,m))return;prefs.effort='auto';prefs.favorites=[...new Set([...favoriteIds(),provider+':'+m.id])];applyPrefs();$('modal').close();switchTab('chat');});item.disabled=m.selectable===false;q.append(item);}}catch(e){notice(e.message);}}),btn('Rimuovi chiave',async()=>{if(nara)await revokeNara();localStorage.removeItem(altSlot(provider));sessionStorage.removeItem(altSlot(provider));clearAltCatalog(provider);$('modal').close();}));
 }
 function attachmentMenu(){
  const items=[['camera','Fotocamera',()=>$('cameraFile').click()],['image','Foto',()=>$('imageFile').click()],['attach','File',()=>$('file').click()]];

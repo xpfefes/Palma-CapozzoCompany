@@ -70,6 +70,26 @@ export const EXTRA_FREE = [
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
   'z-ai/glm-5.3',
 ];
+// Groq's documented vision IDs; always require presence in the authenticated catalog for AUTO.
+const groqVision = {
+  'qwen/qwen3.8-27b': {maxImages:3},
+  'meta-models/muse-spark-open': {maxImages:5},
+};
+function imageCapability(provider,id,meta,known){
+  const modalities = meta.input_modalities ?? meta.modalities?.input ?? meta.architecture?.input_modalities ?? meta.capabilities?.input_modalities ?? (Array.isArray(meta.modalities)?meta.modalities:null);
+  const flag = [meta.vision,meta.supports_vision,meta.supportsVision,meta.supports_image_input,meta.supports_image,meta.supports_images,meta.image_input,meta.multimodal_image,meta.capabilities?.vision,meta.capabilities?.image_input,meta.capabilities?.image,meta.capabilities?.supports_vision,meta.capabilities?.supports_image_input].find(v=>typeof v==='boolean');
+  let declared=null;
+  if(Array.isArray(modalities)) declared=modalities.some(v=>typeof v==='string'&&/^(image|images|vision|image_url)$/i.test(v.trim()));
+  else if(typeof flag==='boolean') declared=flag;
+  else if(typeof meta.architecture?.modality==='string') declared=/(?:^|[+ ,])image(?:$|[+ ,])/.test(meta.architecture.modality.split('->')[0].trim().toLowerCase());
+  else if(Array.isArray(meta.capabilities)&&meta.capabilities.some(v=>typeof v==='string'&&/^(vision|image_input|image)$/i.test(v))) declared=true;
+  const profile=provider==='groq'&&Object.hasOwn(groqVision,id)?groqVision[id]:null;
+  // OpenRouter documents that its free router filters for image-compatible models.
+  const router=provider==='openrouter'&&id==='openrouter/free';
+  const vision=declared??(router||!!profile||known?.vision===true);
+  const max=Number(meta.max_images_per_request??meta.max_images??meta.capabilities?.max_images??profile?.maxImages);
+  return {vision,visionDeclared:declared!==null,visionKnown:declared!==null||router||!!profile||typeof known?.vision==='boolean',maxImages:Number.isSafeInteger(max)&&max>0?max:null};
+}
 export function capability(provider, id, meta = {}) {
   const known = provider === 'nvidia' && Object.hasOwn(registry, id) ? registry[id] : null;
   const declared =
@@ -90,8 +110,7 @@ export function capability(provider, id, meta = {}) {
     }))
       if (values.includes(value)) efforts[level] = value;
   }
-  const modalities = meta.input_modalities ?? meta.modalities?.input ?? meta.architecture?.input_modalities;
-  const vision = Array.isArray(modalities) ? modalities.includes('image') : known?.vision === true;
+  const image = imageCapability(provider,id,meta,known);
   const ctx = Number(
     meta.context_length ??
       meta.context_window ??
@@ -106,7 +125,7 @@ export function capability(provider, id, meta = {}) {
   return {
     contextTokens: Number.isSafeInteger(ctx) && ctx > 0 ? ctx : null,
     efforts,
-    vision,
+    ...image,
     source: values
       ? 'catalogo API'
       : known && Object.keys(efforts).length
@@ -115,7 +134,6 @@ export function capability(provider, id, meta = {}) {
     note: known?.note || '',
     maxTokens: verified ? max : known?.maxTokens || null,
     outputDeclared: verified,
-    visionDeclared: Array.isArray(modalities),
   };
 }
 export function nonChat(id, meta = {}) {
@@ -194,4 +212,27 @@ export function requestedEffort(cap, level, force = false) {
   if (Object.hasOwn(cap.efforts || {}, level)) return cap.efforts[level];
   if (force) return { instant: 'none', extra: 'xhigh' }[level] || level;
   throw Error('Effort non supportato');
+}
+
+// Never choose a different provider or an unverified vision endpoint automatically.
+export function creditCandidates(rows,{provider,selected='',auto=false,images=false,manualVision=false,effort='auto',favorites=[]}={}){
+ const eligible=(rows||[]).filter(x=>x?.selectable===true&&typeof x.id==='string'&&x.kind!=='other'&&x.unavailable!==true&&(provider!=='nara'||x.id===selected||!/:online$|^(?:auto|combo)\//i.test(x.id)));
+ const cap=x=>x.cap||capability(provider,x.id);
+ const usable=x=>!images||cap(x).vision===true||(x.id===selected&&manualVision&&!cap(x).visionKnown&&!cap(x).visionDeclared);
+ const chosen=eligible.find(x=>x.id===selected);
+ if(!auto&&chosen&&usable(chosen))return [selected];
+ const fav=new Set(favorites);
+ const score=x=> (x.id===selected?100:0)+(provider==='nara'&&x.zeroPriceVerified?40:0)+(provider==='groq'&&x.id==='qwen/qwen3.8-27b'&&images?20:0)+(fav.has(provider+':'+x.id)?10:0)+(effort!=='auto'&&supported(cap(x)).includes(effort)?5:0);
+ return eligible.filter(usable).sort((a,b)=>score(b)-score(a)||a.id.localeCompare(b.id)).map(x=>x.id);
+}
+// Limit older images only when a provider documents a per-request maximum. Never drop latest-turn images.
+export function fitVisionImages(messages,maxImages){
+ if(!Number.isSafeInteger(maxImages)||maxImages<1)return {messages,omitted:0};
+ const latest=messages.findLastIndex(m=>m.role==='user'&&Array.isArray(m.content)&&m.content.some(p=>p.type==='image_url'));
+ if(latest<0)return {messages,omitted:0};
+ if(messages[latest].content.filter(p=>p.type==='image_url').length>maxImages)throw Error('Questo modello accetta al massimo '+maxImages+' immagini. Riduci gli allegati e riprova.');
+ let remaining=maxImages,omitted=0;
+ const result=messages.slice();
+ for(let i=messages.length-1;i>=0;i--){const m=messages[i];if(!Array.isArray(m.content))continue;let removed=0;const parts=[];for(const part of m.content){if(part.type!=='image_url'||remaining>0){parts.push(part);if(part.type==='image_url')remaining--;}else removed++;}if(removed){omitted+=removed;parts.push({type:'text',text:'[Omni: '+removed+' immagini precedenti non reinviate per il limite del modello.]'});result[i]={...m,content:parts};}}
+ return {messages:result,omitted};
 }
