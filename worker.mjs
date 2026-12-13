@@ -18,7 +18,7 @@ function validMessage(m) {
     )
   );
 }
-const secretPattern = /gsk_|nvapi-|sk-(?:or-|proj-|[a-z0-9]{12})|bearer\s+|gh[pousr]_|[\w.-]+@[\w.-]+\.[a-z]{2,}/i;
+const secretPattern = /gsk_|nvapi-|sk-(?:or-|nry-|proj-|[a-z0-9]{12})|bearer\s+|gh[pousr]_|[\w.-]+@[\w.-]+\.[a-z]{2,}/i;
 const validId = (id) =>
   typeof id === 'string' &&
   id.length > 0 &&
@@ -221,11 +221,13 @@ const fixed = {
   nvidia: 'https://integrate.api.nvidia.com/v1',
   groq: 'https://api.groq.com/openai/v1',
   openrouter: 'https://openrouter.ai/api/v1',
+  nara: 'https://router.bynara.id/v1',
 };
 const secretNames = {
   nvidia: 'NVIDIA_API_KEY',
   groq: 'GROQ_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
+  nara: 'NARA_API_KEY',
   custom: 'CUSTOM_API_KEY',
 };
 const split = (s) =>
@@ -249,6 +251,14 @@ async function nvidiaCatalog(key, endpoint, refresh = false) {
     data = j.data.filter((x) => validId(x?.id) && !retired(x) && !seen.has(x.id) && seen.add(x.id));
   nvidiaCatalogCache = { key, at: Date.now(), data };
   return data;
+}
+function freeAlt(provider,x){
+ if(provider==='openrouter') return !paidModel(x)&&(x.id==='openrouter/free'||x.id.endsWith(':free'));
+ if(provider!=='nara')return false;
+ // A marketing label or a temporary free daily allowance is not a zero price.
+ const price=x.pricing;
+ if(paidModel(x))return false;
+ return !/^(?:auto|combo)\/|:online$/i.test(x.id)&&price&&[price.prompt??price.input,price.completion??price.output].every(v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number(v)===0)&&Object.values(price).every(v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number(v)===0);
 }
 function entry(provider, x, allowed) {
   let other = nonChat(x.id, x),
@@ -328,6 +338,8 @@ export default {
         return reply({ error: 'JSON non valido' }, 400);
       }
       if (!data || typeof data !== 'object') return reply({ error: 'Dati mancanti' }, 400);
+      const workmode=data.workmode==='duty'?'duty':'chat';
+      if ((['/plan','/research'].includes(route)||(route==='/chat'&&['compact','check'].includes(data.kind)))&&workmode!=='duty') return reply({error:'Strumenti riservati a Duty'},403);
       const admin =
         env.NEX_SEPARATE_ACCOUNTS === 'true' &&
         new Set(split(env.ALLOWED_UIDS)).size >= 2 &&
@@ -340,7 +352,7 @@ export default {
       if (route === '/usage') {
         const gkey=typeof data.personalGroqKey==='string' && /^gsk_[\w-]{10,}$/.test(data.personalGroqKey) && data.personalGroqKey.length<300 ? data.personalGroqKey : env.GROQ_API_KEY;
         const groqCredential=gkey && validId(data.groqModel) ? await fingerprint('groq:'+gkey) : '';
-        return reply({ ...(await ledger(env, 'snapshot', { history: data.history === true, groqCredential, groqModel:groqCredential?data.groqModel:null })), admin });
+        return reply({ ...(await ledger(env, 'snapshot', { history: data.history === true, workmode, groqCredential, groqModel:groqCredential?data.groqModel:null })), admin });
       }
       if (
         route === '/research' &&
@@ -357,10 +369,12 @@ export default {
         data.personalGroqKey.length < 300;
       if (provider === 'groq' && data.personalGroqKey && !personal)
         return reply({ error: 'Chiave Groq non valida' }, 400);
-      const key = personal ? data.personalGroqKey : env[secretNames[provider]],
+      const alt=['openrouter','nara'].includes(provider);
+      const altKey=typeof data.personalAltKey==='string'&&data.personalAltKey.length<300&& (provider==='openrouter'?/^sk-or-v1-[\w-]{10,}$/:/^sk-nry-[\w-]{10,}$/).test(data.personalAltKey)?data.personalAltKey:'';
+      const key = personal ? data.personalGroqKey : alt&&altKey?altKey:env[secretNames[provider]],
         base = provider === 'custom' ? env.CUSTOM_BASE_URL : fixed[provider],
         allowed = split(env[provider.toUpperCase() + '_MODELS']);
-      if (!key || !base || (provider !== 'nvidia' && !allowed.length && !personal))
+      if (!key || !base || (provider !== 'nvidia' && !allowed.length && !personal && !alt))
         return reply({ error: 'Provider disabilitato: configura chiave e modelli consentiti nel Worker' }, 403);
       const url = new URL(base);
       if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
@@ -391,9 +405,9 @@ export default {
         let j = await r.json();
         return reply({
           data: (j.data || [])
-            .filter((x) => validId(x?.id) && (personal || allowed.includes(x.id)))
+            .filter((x) => validId(x?.id) && (alt ? freeAlt(provider,x) : personal || allowed.includes(x.id)))
             .filter((x) => !nonChat(x.id, x) && !retired(x))
-            .map((x) => entry(provider, x, personal ? [x.id] : allowed)),
+            .map((x) => entry(provider, x, personal || alt ? [x.id] : allowed)),
         });
       }
       if (!validId(data.model)) return reply({ error: 'ID modello non valido' }, 400);
@@ -413,8 +427,13 @@ export default {
           return reply({ error: 'Zero Cost: il catalogo indica un modello a pagamento' }, 403);
         if (nonChat(data.model, modelMeta))
           return reply({ error: 'Questo modello richiede un endpoint diverso dalla chat' }, 400);
+      } else if (alt) {
+        const r=await fetch(endpoint+'/models',{headers,redirect:'error'});
+        if(!r.ok)return reply({error:'Catalogo gratuito non verificabile'},503);
+        modelMeta=(await r.json()).data?.find(x=>x.id===data.model);
+        if(!modelMeta||!freeAlt(provider,modelMeta)||nonChat(data.model,modelMeta)||retired(modelMeta))return reply({error:'Zero Cost: prezzo gratuito non verificato'},403);
       } else if (!approved && !personal) return reply({ error: 'Modello non nella lista autorizzata' }, 403);
-      if (provider === 'openrouter' && !data.model.endsWith(':free'))
+      if (provider === 'openrouter' && data.model!=='openrouter/free' && !data.model.endsWith(':free'))
         return reply({ error: 'Zero Cost: OpenRouter accetta solo modelli :free' }, 403);
       if (
         !Array.isArray(data.messages) ||
@@ -471,7 +490,7 @@ export default {
       }
       const cap = capability(provider, data.model, modelMeta);
       const requested =
-        data.quotaProbe && provider === 'groq' ? 128 : data.kind === 'compact' ? 2048 : payload.max_tokens;
+        data.quotaProbe && provider === 'groq' ? 512 : data.kind === 'compact' ? 2048 : payload.max_tokens;
       payload.max_tokens = Math.min(requested, cap.maxTokens ?? requested);
       if (provider !== 'nvidia' && Number.isSafeInteger(data.outputHint) && data.outputHint > 0)
         payload.max_tokens = Math.min(payload.max_tokens, data.outputHint);
@@ -497,6 +516,7 @@ export default {
           return reply({ error: e.message + '. Usa AUTO o Force Effort.' }, 400);
         }
       }
+      if(provider==='openrouter')payload.provider={max_price:{prompt:0,completion:0},allow_fallbacks:false};
       if (route === '/chat' && provider === 'nvidia') payload.stream_options = { include_usage: true };
       if (provider === 'groq') {
         payload.max_completion_tokens = payload.max_tokens;
@@ -504,9 +524,9 @@ export default {
         if (route === '/chat' && data.quotaProbe === true) {
           payload = {
             model: data.model,
-            messages: [{ role: 'user', content: 'OK' }],
+            messages: [{ role: 'user', content: 'Reply only OK.' }],
             stream: false,
-            max_completion_tokens: 128,
+            max_completion_tokens: 512,
             ...(/^openai\/gpt-oss-(20b|120b)$/.test(data.model) ? { reasoning_effort: 'low' } : {}),
           };
         }
@@ -535,7 +555,7 @@ export default {
       for (;;) {
         if (req.signal.aborted) return reply({ error: 'Richiesta annullata' }, 499);
         const reservation = await ledger(env, 'reserve', {
-          provider,
+          provider,workmode,effort:payload.reasoning_effort||data.effort||'auto',
           maxTokens: provider === 'nvidia' ? payload.max_tokens : null,
           model: data.model,
           profile,
@@ -625,12 +645,13 @@ export default {
           'X-RateLimit-Limit-Tokens-Day',
           'X-RateLimit-Reset-Requests-Minute',
           'X-RateLimit-Reset-Tokens-Day',
+          'X-RateLimit-Limit-Requests-Day','X-RateLimit-Remaining-Requests-Day','X-RateLimit-Reset-Requests-Day','X-RateLimit-Limit-Tokens-Minute','X-RateLimit-Remaining-Tokens-Minute','X-RateLimit-Reset-Tokens-Minute',
         ]) {
           let v = upstream.headers.get(h);
           if (v !== null) quotaHeaders[h] = v;
         }
       const exposed =
-        'X-NEX-Max-Tokens, X-NEX-Requested, X-NEX-Credential, X-NEX-Context, X-RateLimit-Remaining-Requests, X-RateLimit-Limit-Requests, X-RateLimit-Remaining-Tokens, X-RateLimit-Limit-Tokens, X-RateLimit-Reset-Requests, X-RateLimit-Reset-Tokens, Retry-After, X-RateLimit-Remaining-Requests-Minute, X-RateLimit-Remaining-Tokens-Day, X-RateLimit-Limit-Requests-Minute, X-RateLimit-Limit-Tokens-Day, X-RateLimit-Reset-Requests-Minute, X-RateLimit-Reset-Tokens-Day';
+        'X-NEX-Max-Tokens, X-NEX-Requested, X-NEX-Credential, X-NEX-Context, X-RateLimit-Remaining-Requests, X-RateLimit-Limit-Requests, X-RateLimit-Remaining-Tokens, X-RateLimit-Limit-Tokens, X-RateLimit-Reset-Requests, X-RateLimit-Reset-Tokens, Retry-After, X-RateLimit-Remaining-Requests-Minute, X-RateLimit-Remaining-Tokens-Day, X-RateLimit-Limit-Requests-Minute, X-RateLimit-Limit-Tokens-Day, X-RateLimit-Reset-Requests-Minute, X-RateLimit-Reset-Tokens-Day, X-RateLimit-Limit-Requests-Day, X-RateLimit-Remaining-Requests-Day, X-RateLimit-Reset-Requests-Day, X-RateLimit-Limit-Tokens-Minute, X-RateLimit-Remaining-Tokens-Minute, X-RateLimit-Reset-Tokens-Minute';
       if (credential) {
         quotaHeaders['X-NEX-Credential'] = credential;
         const snapshot=groqSnapshot(upstream,data.model,Date.now());

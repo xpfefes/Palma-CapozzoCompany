@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#101114" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <title>NEX Omni-5.7 — Stable Experience</title>
+    <title>NEX Omni-5.8 — Chat & Duty</title>
     <meta name="referrer" content="no-referrer" />
     <meta
       http-equiv="Content-Security-Policy"
@@ -13,18 +13,18 @@
     />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icon.svg" />
-    <link rel="stylesheet" href="style.css?v=57" />
+    <link rel="stylesheet" href="style.css?v=58" />
   </head>
   <body>
     <div id="app">
       <aside id="sidebar">
         <header>
-          <b>NEX <span class="muted">Omni-5.7</span></b
+          <b>NEX <span class="muted">Omni-5.8</span></b
           ><button id="closeSide" class="icon">×</button>
         </header>
         <button id="newChat" class="primary">Nuova chat</button
         ><input id="search" placeholder="Cerca in NEX" aria-label="Cerca in NEX" />
-        <button id="archiveBtn">Archivio</button>
+        <button id="archiveBtn">Archivio</button><div class="side-links"><button id="sideMode">Chat e Duty</button><button id="sideConnect">Connettori</button><button id="sideSettings">Impostazioni</button><button id="sideUsage">Usage e limiti</button></div>
         <div id="chats"></div>
         <footer>
           <button id="profileBtn">Profili e impostazioni</button
@@ -37,9 +37,9 @@
         <header class="top">
           <button id="menu" class="icon" aria-label="Apri menu">☰</button
           ><button id="modelBtn" class="modelTop" aria-haspopup="dialog" aria-expanded="false">
-            <b id="topModel">AUTO</b><span class="muted">Omni-5.7</span>
+            <b id="topModel">AUTO</b><span class="muted">Omni-5.8</span>
           </button>
-          <div class="spacer"></div>
+          <button id="workMode" class="mode-chip" type="button">Chat</button><div class="spacer"></div>
           <span id="status" class="status">Locale</span
           ><button id="temporaryBtn" class="icon" aria-label="Chat temporanea" aria-pressed="false"></button
           ><button id="newTop" class="icon" aria-label="Nuova chat">＋</button>
@@ -68,7 +68,7 @@
                 multiple
                 accept="image/*,.pdf,.txt,.md,.csv,.json,.html,.css,.js,.py,.xml,.log,.docx,.xlsx,.svg"
               /><button type="button" id="imageAttach" class="icon" aria-label="Allega immagine"></button
-              ><input id="imageFile" type="file" accept="image/*" hidden /><button
+              ><input id="cameraFile" type="file" accept="image/*" capture="environment" hidden/><input id="imageFile" type="file" accept="image/*" hidden /><button
                 type="button"
                 id="effortBtn"
                 class="pill"
@@ -193,9 +193,9 @@
             </svg>
           </div>
         </div>
-        <p class="brand">NEX Omni-5.7</p>
+        <p class="brand">NEX Omni-5.8</p>
         <h1>Come posso aiutarti?</h1>
-        <p>Stable Experience</p>
+        <p>Chat & Duty</p>
         <div class="suggestions">
           <button data-suggest="Aiutami a progettare un'app">Progetta</button
           ><button data-suggest="Spiegami un concetto difficile">Impara</button
@@ -204,6 +204,6 @@
       </div></template
     >
     <script src="config.js"></script>
-    <script type="module" src="app.js?v=57"></script>
+    <script type="module" src="app.js?v=58"></script>
   </body>
 </html>

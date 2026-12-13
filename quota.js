@@ -39,9 +39,10 @@ export function groqSnapshot(r, model, at = Date.now()) {
     ['requests-minute', 'rpm', 'rpmLimit', 'rpmReset'],
     ['tokens-day', 'tpd', 'tpdLimit', 'tpdReset'],
   ]) {
-    result[left] = number('remaining-' + metric);
-    result[limit] = number('limit-' + metric);
-    result[deadline] = reset(metric);
+    const alias=metric==='requests'?'requests-day':metric==='tokens'?'tokens-minute':null;
+    result[left] = number('remaining-' + metric) ?? (alias?number('remaining-'+alias):null);
+    result[limit] = number('limit-' + metric) ?? (alias?number('limit-'+alias):null);
+    result[deadline] = reset(metric) ?? (alias?reset(alias):null);
   }
   return result;
 }

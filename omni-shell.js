@@ -1,5 +1,6 @@
 // Monochrome icons. All paths are fixed trusted UI markup, never model output.
 const paths = {
+  camera: '<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M8 6l2-3h4l2 3"/><circle cx="12" cy="13" r="4"/>',
   menu: '<rect x="3" y="4" width="18" height="16" rx="4"/><path d="M10 4v16"/>',
   branch:
     '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M6 7v10m0-2c0-6 12 0 12-8"/>',
