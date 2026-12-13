@@ -1,4 +1,4 @@
-import { capability, chooseEffort } from './model-caps.js?v=67';
+import { capability, chooseEffort } from './model-caps.js?v=701';
 export const MODELS = {
   ink: 'thinkingmachines/inkling-2-small',
   kimi: 'moonshotai/kimi-k3.1-pro',

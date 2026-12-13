@@ -9,7 +9,7 @@ export function modelPresentation(provider,id,overrides={}){
  else if(/nemotron.*(?:nano|bolt|lightning)|inkling.*mini|gpt-oss-20b|(?:^|[-/])haiku|(?:^|[-/])tiny/.test(raw.toLowerCase()))tier='light';
  else if(/nemotron.*super|inkling.*small|step.*fun|gpt-oss-120b|deepseek.*flash|glm|mistral.*medium|minimax|(?:^|[-/])sonnet/.test(raw.toLowerCase()))tier='medium';
  if(TIERS.some(t=>t[0]===value?.tier))tier=value.tier;
- return {name:alias||raw.split('/').at(-1).replace(/-/g,' '),alias,tier};
+ return {name:alias||raw.split('/').at(-1).replace(/-/g,' '),alias,tier,description:typeof value?.description==='string'?value.description.slice(0,180):''};
 }
 export function normalizeLimits(value){
  const x=value?.limits??value;

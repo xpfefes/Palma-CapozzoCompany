@@ -1,4 +1,4 @@
-import { calculate } from './agent.js?v=67';
+import { calculate } from './agent.js?v=701';
 // Single-turn policy. Tool data never selects a URL, provider or additional iteration.
 export function planTurn(question, settings) {
   const search =

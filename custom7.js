@@ -1,0 +1,48 @@
+// Local appearance preferences. All values are validated before use.
+export const OPTIONS = [
+ ['accent7','Colori','Accento',[['theme','Dal tema'],['blue','Blu'],['violet','Viola'],['green','Verde'],['orange','Arancio'],['rose','Rosa'],['mono','Monocromatico']]],
+ ['surface7','Colori','Contrasto superfici',[['theme','Dal tema'],['low','Morbido'],['high','Marcato']]],
+ ['ambient7','Colori','Tonalità sfondo',[['theme','Dal tema'],['warm','Calda'],['cool','Fredda'],['violet','Viola'],['green','Verde']]],
+ ['grain7','Colori','Texture sfondo',[['none','Nessuna'],['dots','Puntini'],['grid','Griglia']]],
+ ['shadow7','Colori','Ombre',[['theme','Dal tema'],['none','Nessuna'],['soft','Morbide'],['deep','Profonde']]],
+ ['border7','Colori','Bordi',[['theme','Dal tema'],['none','Minimi'],['strong','Evidenti']]],
+ ['font7','Lettura','Carattere messaggi',[['sans','Sistema'],['theme','Dal tema'],['serif','Serif'],['mono','Monospace']]],
+ ['weight7','Lettura','Peso testo',[['normal','Normale'],['medium','Medio']]],
+ ['line7','Lettura','Interlinea',[['normal','Normale'],['tight','Compatta'],['wide','Ampia']]],
+ ['letter7','Lettura','Spaziatura lettere',[['normal','Normale'],['wide','Ampia']]],
+ ['para7','Lettura','Spazio paragrafi',[['normal','Normale'],['tight','Compatto'],['wide','Ampio']]],
+ ['width7','Lettura','Larghezza conversazione',[['theme','Dal tema'],['narrow','Stretta'],['wide','Ampia']]],
+ ['code7','Lettura','Dimensione codice',[['normal','Normale'],['small','Piccola'],['large','Grande']]],
+ ['wrap7','Lettura','Codice a capo',true],
+ ['heading7','Lettura','Dimensione titoli',[['normal','Normale'],['small','Piccola'],['large','Grande']]],
+ ['user7','Chat','Stile messaggi utente',[['theme','Dal tema'],['flat','Senza sfondo'],['outline','Contorno'],['accent','Accento']]],
+ ['assistant7','Chat','Stile risposta',[['theme','Dal tema'],['card','Scheda'],['line','Linea laterale']]],
+ ['density7','Chat','Densità messaggi',[['theme','Dal tema'],['compact','Compatta'],['airy','Ampia']]],
+ ['avatars7','Chat','Avatar nei messaggi',true],
+ ['authors7','Chat','Nomi nei messaggi',true],
+ ['times7','Chat','Orari nei messaggi',true],
+ ['tools7','Chat','Azioni messaggio',[['normal','Normali'],['compact','Compatte']]],
+ ['sources7','Chat','Apri fonti automaticamente',false],
+ ['images7','Chat','Dimensione immagini',[['theme','Dal tema'],['small','Piccola'],['wide','Ampia']]],
+ ['composer7','Composizione','Forma barra scrittura',[['theme','Dal tema'],['flat','Lineare'],['pill','Arrotondata']]],
+ ['composerPad7','Composizione','Spazio barra scrittura',[['theme','Dal tema'],['compact','Compatto'],['roomy','Ampio']]],
+ ['prompt7','Composizione','Altezza minima testo',[['theme','Dal tema'],['compact','Una riga'],['large','Più righe']]],
+ ['send7','Composizione','Pulsante invia',[['theme','Dal tema'],['accent','Colorato'],['mono','Monocromatico']]],
+ ['effort7','Composizione','Mostra effort nella barra',false],
+ ['speed7','Composizione','Mostra velocità',true],
+ ['ctx7','Composizione','Mostra CTX',true],
+ ['suggest7','Home','Suggerimenti iniziali',true],
+ ['orb7','Home','Simbolo iniziale',[['theme','Dal tema'],['small','Piccolo'],['none','Nascosto']]],
+ ['welcome7','Home','Dimensione saluto',[['theme','Dal tema'],['small','Piccola'],['large','Grande']]],
+ ['brand7','Home','Mostra marchio iniziale',true],
+ ['nav7','Navigazione','Barra inferiore',[['theme','Dal tema'],['flat','Lineare'],['glass','Vetro']]],
+ ['navLabels7','Navigazione','Mostra etichette navigazione',true],
+ ['header7','Navigazione','Intestazione',[['theme','Dal tema'],['flat','Lineare'],['glass','Vetro']]],
+ ['side7','Navigazione','Densità menu laterale',[['theme','Dal tema'],['compact','Compatta'],['roomy','Ampia']]],
+ ['modelId7','Navigazione','Mostra ID API nel selettore',false],
+];
+export const defaults7=Object.fromEntries(OPTIONS.map(([k,,,v])=>[k,Array.isArray(v)?v[0][0]:v]));
+export function validated7(value={}){return Object.fromEntries(OPTIONS.map(([k,,,v])=>[k,Array.isArray(v)?(v.some(x=>x[0]===value?.[k])?value[k]:v[0][0]):(typeof value?.[k]==='boolean'?value[k]:v)]));}
+export function apply7(root,value){const p=validated7(value);for(const [k,v] of Object.entries(p))root.setAttribute('data-'+k,String(v));return p;}
+export function textStats(text){const t=String(text);return {characters:t.length,words:t.trim()?t.trim().split(/\s+/u).length:0,lines:t?t.split(/\r?\n/).length:0,estimatedTokens:Math.ceil(t.length/4)};}
+export function formatJSON(text,compact=false){return JSON.stringify(JSON.parse(text),null,compact?0:2);}

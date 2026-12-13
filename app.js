@@ -1,11 +1,14 @@
-import { TIERS, modelKey, modelPresentation, normalizeLimits } from './model-display.js?v=68';
-import { localLimit, effectiveInputLimit, estimateMessages, historyMessage, fitMessages, displayPercent } from './context65.js?v=67';
-import { upsertCommitted, mergeSnapshots } from './sync-state.js?v=67';
-import { THEMES, themeIds } from './themes.js?v=67';
-import { planTurn, localAudit } from './task.js?v=67';
-import { groqSnapshot, groqField, groqLocalEstimate } from './quota.js?v=67';
-import { icon, iconize, iconButton, replaceExact, copySource } from './omni-shell.js?v=67';
-import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE, creditCandidates, fitVisionImages } from './model-caps.js?v=67vision';
+import {renderProse} from './math7.js?v=701';
+import {thinkingConfig,thinkingTarget,thinkingPrompt,reasoningText} from './thinking7.js?v=701';
+import { OPTIONS, defaults7, validated7, apply7, textStats, formatJSON } from './custom7.js?v=701';
+import { TIERS, modelKey, modelPresentation, normalizeLimits } from './model-display.js?v=701';
+import { localLimit, effectiveInputLimit, estimateMessages, historyMessage, fitMessages, displayPercent } from './context65.js?v=701';
+import { upsertCommitted, mergeSnapshots } from './sync-state.js?v=701';
+import { THEMES, themeIds } from './themes.js?v=701';
+import { planTurn, localAudit } from './task.js?v=701';
+import { groqSnapshot, groqField, groqLocalEstimate } from './quota.js?v=701';
+import { icon, iconize, iconButton, replaceExact, copySource } from './omni-shell.js?v=701';
+import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE, creditCandidates, fitVisionImages } from './model-caps.js?v=701';
 import {
   MODELS,
   VISION_MODELS,
@@ -16,16 +19,19 @@ import {
   parseCalls,
   parseCalculations,
   ARTIFACT_INSTRUCTIONS,
-} from './agent.js?v=67';
-import { calculate } from './agent.js?v=67';
-import { CORE_PROMPT, UI_PROMPT, compactHistory, parseUI, mountUI, responseBlocks, uiText } from './intelligence.js?v=67';
-import { artifactSpec, downloadFile, previewFile } from './artifacts.js?v=67';
+} from './agent.js?v=701';
+import { calculate } from './agent.js?v=701';
+import { CORE_PROMPT, UI_PROMPT, compactHistory, parseUI, mountUI, responseBlocks, uiText } from './intelligence.js?v=701';
+import { artifactSpec, downloadFile, previewFile } from './artifacts.js?v=701';
 const $ = (id) => document.getElementById(id),
   cfg = window.NEX_CONFIG || {},
   uuid = () => crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`,
   now = () => Date.now();
 const defaults = {
-  modelPicker: 'floating',
+  thinking7: {force:false,level:'high',budgetMode:'auto',budget:8192,show:false},
+  modelPicker: 'tiers',
+  custom7: defaults7,
+  mainModels7: {},
   modelAliases: {},
   name: 'Giuseppe',
   ai: 'NEX',
@@ -102,6 +108,9 @@ let prefs = { ...defaults, ...load('nex-prefs', {}) },
   streamText = '',
   streamChat = null;
 const confirmedChats = new Map();
+const reasoning7 = new Map();let streamReasoning7='',reasonNode7=null;
+function appendReasoning7(text){if(!prefs.thinking7?.show||!text)return;streamReasoning7=(streamReasoning7+text).slice(0,100000);paintStream();}
+function reasoningBox7(text=''){const d=el('details','reasoning7');d.append(el('summary','','Ragionamento fornito dal modello'),el('pre','reasoning7-text',text));return d;}
 let modelMetadata = new Map(),
   catalogRequests = new Map();
 let catalogCache = null,
@@ -250,6 +259,7 @@ function modal(title) {
   $('modalBody').scrollTop = 0;
   $('modalTitle').textContent = title;
   $('modalBody').replaceChildren();
+  $('modalBody').classList.remove('custom7-tools');
   if (!$('modal').open) $('modal').showModal();
   return $('modalBody');
 }
@@ -276,6 +286,7 @@ function check(parent, title, value) {
 }
 function applyPrefs() {
   const root=document.documentElement;
+  prefs.custom7=apply7(root,prefs.custom7);
   root.classList.toggle('no-motion', !prefs.motion);
   root.dataset.backdrop=['auto','aurora','nebula','ocean','mesh','stars','plain'].includes(prefs.backgroundStyle)?prefs.backgroundStyle:'auto';
   root.classList.toggle('animated-background',!!prefs.backgroundMotion);
@@ -297,12 +308,13 @@ function applyPrefs() {
   document.documentElement.dataset.layout = themeIds.includes(prefs.layout)
     ? prefs.layout
     : 'aurora';
+  $('topModel').title = prefs.autoModel ? 'Modelli · '+providers[prefs.provider] : modelName(prefs.model,prefs.provider);
   $('topModel').textContent =
     prefs.autoModel
-      ? (prefs.provider==='nvidia'?'AUTO':'AUTO · '+providers[prefs.provider])
+      ? ('Modelli · '+providers[prefs.provider])
       : modelName(prefs.model,prefs.provider) || providers[prefs.provider];
   $('effortBtn').textContent = preferredEfforts().includes(prefs.effort)
-    ? LABELS[prefs.effort] || 'AUTO'
+    ? (prefs.effort==='auto'?'Adattivo':LABELS[prefs.effort] || 'Adattivo')
     : 'Livello';
   $('agentBtn').setAttribute('aria-pressed', String(prefs.agent));
   $('agentBtn').classList.toggle('on', prefs.agent);
@@ -442,16 +454,7 @@ function renderBody(node, text, key = 'message') {
   let uiIndex = 0;
   for (const piece of responseBlocks(text)) {
     if (piece.kind === 'text') {
-      for (let line of piece.content.split('\n')) {
-        let n = el(/^#{1,4}\s/.test(line) ? 'h3' : 'div', 'mdline');
-        let raw = line.replace(/^#{1,4}\s+/, '');
-        for (let t of raw.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)) {
-          if (t.startsWith('**') && t.endsWith('**')) n.append(el('strong', '', t.slice(2, -2)));
-          else if (t.startsWith('`') && t.endsWith('`')) n.append(el('code', '', t.slice(1, -1)));
-          else n.append(document.createTextNode(t));
-        }
-        node.append(n);
-      }
+      renderProse(node, piece.content);
       continue;
     }
     const {lang, content:code, closed} = piece;
@@ -559,7 +562,7 @@ function renderThread(scroll = false) {
     meta.append(
       avatar(m.author, m.avatar),
       el('b', '', m.author),
-      el('span', '', new Date(m.time).toLocaleTimeString('it', { hour: '2-digit', minute: '2-digit' })),
+      el('span', 'message-time7', new Date(m.time).toLocaleTimeString('it', { hour: '2-digit', minute: '2-digit' })),
     );
     if (m.model) {
       let mb = btn('', () => {
@@ -595,6 +598,7 @@ function renderThread(scroll = false) {
       meta.append(mb);
     }
     d.append(meta);
+    if(prefs.thinking7?.show&&reasoning7.has(m.id))d.append(reasoningBox7(reasoning7.get(m.id)));
     let body = el('div', 'bodytext');
     try { renderBody(body, String(m.text ?? ""), m.id); } catch { body.replaceChildren(el("div", "stream-text", String(m.text ?? ""))); }
     d.append(body);
@@ -618,7 +622,7 @@ function renderThread(scroll = false) {
         ),
       );
     if (m.sources?.length) {
-      let details = el('details', 'sourceList');
+      let details = el('details', 'sourceList');details.open=!!prefs.custom7?.sources7;
       details.append(el('summary', '', 'Fonti consultate · ' + m.sources.length));
       for (let src of m.sources) {
         if (!/^https:\/\//.test(src.url)) continue;
@@ -701,7 +705,7 @@ function renderThread(scroll = false) {
     meta.append(st);
     streamNode = el('div', 'bodytext stream-text', streamText);
     streamPainted = streamText.length;
-    d.append(meta, streamNode);
+    d.append(meta);reasonNode7=null;if(prefs.thinking7?.show){const box=reasoningBox7(streamReasoning7);box.hidden=!streamReasoning7;reasonNode7=box;d.append(box);}d.append(streamNode);
     t.append(d);
   }
   if (follow) t.scrollTop = t.scrollHeight;
@@ -725,6 +729,7 @@ function paintStream() {
       return;
     }
     let follow = !pauseFollow && nearBottom(t);
+    if(reasonNode7&&prefs.thinking7?.show){reasonNode7.hidden=!streamReasoning7;const pre=reasonNode7.querySelector('pre');if(pre.textContent!==streamReasoning7)pre.textContent=streamReasoning7;}
     if (streamText.length > streamPainted) {
       if (streamNode.firstChild?.nodeType === 3) streamNode.firstChild.appendData(streamText.slice(streamPainted));
       else streamNode.append(document.createTextNode(streamText.slice(streamPainted)));
@@ -885,7 +890,7 @@ async function initCloud() {
       user = u;
       confirmedChats.clear();
       bindLegacyKey();
-      modelMetadata.clear();
+      modelMetadata.clear();reasoning7.clear();streamReasoning7='';
       catalogRequests.clear();
       groqQuota = {};
       groqQuotas.clear();
@@ -1142,14 +1147,16 @@ function editModelAlias(provider,id,onDone){
   const b=modal('Nome e fascia modello');
   b.append(el('p','muted',providers[provider]+' · '+id));
   const alias=field(b,'Nome visualizzato',current.alias);alias.maxLength=80;
+  const description=field(b,'Descrizione (es. lavoro, studio, coding)',prefs.modelAliases?.[key]?.description||'',{multiline:true});description.maxLength=180;
+  const featured=check(b,'Mostra fra i quattro principali', (prefs.mainModels7?.[provider]||[]).includes(id));
   const tier=field(b,'Fascia nel selettore',prefs.modelAliases?.[key]?.tier||'auto',{options:[['auto','Automatica (indicativa)'],...TIERS.map(t=>[t[0],t[1]])]});
   b.append(el('p','muted','Solo sul dispositivo. ID API, disponibilità e peso delle quote non cambiano.'),btn('Salva',()=>{
-    try{ensureNoKey(alias.value);const next={...(prefs.modelAliases||{})};const value={alias:alias.value.trim(),tier:tier.value};if(!value.alias&&value.tier==='auto')delete next[key];else next[key]=value;prefs.modelAliases=next;applyPrefs();onDone?.();}catch(e){notice(e.message);}
+    try{ensureNoKey(alias.value);ensureNoKey(description.value);const next={...(prefs.modelAliases||{})};const value={alias:alias.value.trim(),tier:tier.value,description:description.value.trim().slice(0,180)};if(!value.alias&&!value.description&&value.tier==='auto')delete next[key];else next[key]=value;const featuredIds=(prefs.mainModels7?.[provider]||[]).filter(x=>x!==id);if(featured.checked&&featuredIds.length>=4)throw Error('Massimo quattro modelli principali per provider: rimuovine uno prima.');if(featured.checked)featuredIds.push(id);prefs.mainModels7={...(prefs.mainModels7||{}),[provider]:featuredIds};prefs.modelAliases=next;applyPrefs();onDone?.();}catch(e){notice(e.message);}
   },'primary'),btn('Ripristina nome e fascia',()=>{const next={...(prefs.modelAliases||{})};delete next[key];prefs.modelAliases=next;applyPrefs();onDone?.();}));
 }
 function modelLabel() {
   return prefs.autoModel
-    ? (prefs.provider==='nvidia'?'AUTO':'AUTO · '+providers[prefs.provider])
+    ? ('Modelli · '+providers[prefs.provider])
     : modelName(prefs.model) || providers[prefs.provider];
 }
 function setModel(provider, x) {
@@ -1239,7 +1246,7 @@ function models(event, onPick, initial) {
     )) {
       let selected = v === prefs.effort,
         b = row(
-          LABELS[v],
+          v==='auto'?'Adattivo':LABELS[v],
           () => {
             prefs.effort = v;
             finish();
@@ -1256,14 +1263,17 @@ function models(event, onPick, initial) {
   function sheetHeader(title){const h=el('div','tier-header');const close=btn('×',()=>d.close(),'tier-close');close.setAttribute('aria-label','Chiudi');h.append(close,el('b','',title),el('span'));body.append(h);}
   async function tierModels(provider=prefs.provider){
     page='tiers';intelligencePage='favorites';body.replaceChildren();sheetHeader('Modelli');
-    const top=el('div','tier-toolbar'),choice=el('select');choice.setAttribute('aria-label','Provider');for(const [p,n] of Object.entries(providers))choice.add(new Option(n,p));choice.value=provider;choice.onchange=()=>tierModels(choice.value);top.append(choice);
-    const search=el('input');search.type='search';search.placeholder='Cerca modello';search.setAttribute('aria-label','Cerca modello');top.append(search);body.append(top);
-    if(prefs.showAutoModel!==false&&provider!=='custom')body.append(row('AUTO · '+providers[provider],()=>{if(setModel(provider,null))finish();},{mark:prefs.autoModel&&prefs.provider===provider?'✓':'',sub:'Selezione automatica'}));
+    const top=el('div','tier-toolbar'),choice=el('select');choice.setAttribute('aria-label','Provider');for(const [p,n] of Object.entries(providers))choice.add(new Option(n,p));choice.value=provider;choice.onchange=()=>tierModels(choice.value);top.append(choice);body.append(top);
     const list=el('div','tier-model-list'),status=el('p','intelligence-caption','Caricamento…');body.append(list,status);
-    body.append(row('Effort · '+(LABELS[prefs.effort]||'AUTO'),quick,{mark:'›'}),row('Catalogo e nomi',()=>{d.close();catalogSettings(onPick,provider);},{mark:'›'}));
+    body.append(row('Altri modelli',()=>{d.close();catalogSettings(onPick,provider);},{mark:'›',sub:'Catalogo completo, nomi, descrizioni e preferiti'}),row('Effort · '+(prefs.effort==='auto'?'Adattivo':LABELS[prefs.effort]||'Adattivo'),quick,{mark:'›'}),row('Impostazioni',settings,{mark:'›'}));
     const n=++seq;
     try{const data=await loadCatalog(provider);if(n!==seq||!d.open||page!=='tiers'||!list.isConnected)return;
-      const draw=()=>{list.replaceChildren();const term=search.value.toLowerCase().trim();const rows=data.filter(x=>x.selectable!==false&&(!term||[x.id,modelName(x.id,provider)].some(v=>v.toLowerCase().includes(term))));for(const [key,label,desc] of TIERS){const group=rows.filter(x=>modelTier(provider,x.id)===key).sort((a,b)=>modelName(a.id,provider).localeCompare(modelName(b.id,provider)));if(!group.length)continue;const section=el('section','tier-group');section.append(el('h3','',label),el('p','tier-description',desc));for(const x of group){const b=row(modelName(x.id,provider),()=>{if(setModel(provider,x))finish();},{mark:!prefs.autoModel&&prefs.provider===provider&&prefs.model===x.id?'✓':'',sub:x.id});section.append(b);}list.append(section);}status.textContent=rows.length?rows.length+' modelli · fasce indicative e personalizzabili':'Nessun modello selezionabile.';};search.oninput=draw;draw();
+      const available=data.filter(x=>x.selectable!==false);const order=x=>TIERS.findIndex(t=>t[0]===modelTier(provider,x.id));
+      const selected=prefs.mainModels7?.[provider]||[];let chosen=selected.map(id=>available.find(x=>x.id===id)).filter(Boolean);
+      if(!chosen.length){const preferred=available.filter(x=>favoriteIds().includes(provider+':'+x.id));const pool=[...preferred,...available.filter(x=>!preferred.includes(x))];for(const tier of ['light','medium','high']){const item=pool.find(x=>modelTier(provider,x.id)===tier);if(item)chosen.push(item);}chosen.push(...pool.filter(x=>!chosen.includes(x)).slice(0,4-chosen.length));}
+      chosen=chosen.slice(0,4).sort((a,b)=>order(a)-order(b)||modelName(a.id,provider).localeCompare(modelName(b.id,provider)));
+      const section=el('section','tier-group');for(const x of chosen){const p=modelPresentation(provider,x.id,prefs.modelAliases),tier=TIERS.find(t=>t[0]===p.tier);const desc=p.description||tier?.[2]||'Modello disponibile';const b=row(p.name,()=>{if(setModel(provider,x))finish();},{mark:!prefs.autoModel&&prefs.provider===provider&&prefs.model===x.id?'✓':'',sub:desc+(prefs.custom7?.modelId7?' · '+x.id:'')});section.append(b);}list.append(section);
+      status.textContent=chosen.length?chosen.length+' principali · '+available.length+' disponibili · fasce indicative':'Nessun modello selezionabile. Apri Altri modelli.';
     }catch(e){if(n===seq&&list.isConnected)status.textContent=e.message;}
   }
   async function favorites() {
@@ -1272,10 +1282,6 @@ function models(event, onPick, initial) {
     intelligencePage = 'favorites';
     body.replaceChildren();
     body.append(row('Modelli', quick, { mark: '‹' }), el('div', 'intelligence-divider'));
-    if (prefs.showAutoModel !== false) {
-      const available=['nvidia',...['groq','openrouter','nara'].filter(p=>p===prefs.provider||(p==='groq'?groqKey():altKey(p))||favoriteIds().some(k=>k.startsWith(p+':')))];
-      for(const p of available)body.append(row(p==='nvidia'?'AUTO · NVIDIA':'AUTO · '+providers[p],()=>{if(setModel(p,null))finish();},{mark:prefs.autoModel&&prefs.provider===p?'✓':'',sub:'Selezione automatica su questo provider'}));
-    }
     let list = el('div', 'favorite-list'),
       status = el('p', 'intelligence-caption', 'Aggiornamento…');
     body.append(list, status, row('Tutti i modelli', settings, { mark: '›' }));
@@ -1324,10 +1330,10 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
     section = el('div', 'omni5-section'),
     choices = el('div', 'effort-grid'),
     advanced = el('details', 'advanced'),
-    force = check(advanced, 'Force', prefs.forceEffort);
+    force = check(advanced, 'Force API (sperimentale)', prefs.forceEffort);
   advanced.prepend(el('summary', '', 'Avanzate'));
   advanced.append(
-    el('small', 'muted', 'Force tenta anche livelli non documentati. Il provider potrebbe rifiutarli.'),
+    el('small', 'muted', 'Force API tenta anche livelli non documentati. Il provider potrebbe rifiutarli. Thinking Force via prompt è una funzione separata.'),
   );
   b.append(section);
   force.onchange = () => {
@@ -1340,16 +1346,7 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
     applyPrefs();
   };
   const picker=field(section,'Selettore modelli',prefs.modelPicker,{options:[['floating','Classico flottante'],['tiers','Scheda per fasce']]});picker.onchange=()=>{prefs.modelPicker=picker.value;applyPrefs();};
-  const showAuto = check(section, 'Mostra il selettore AUTO per i modelli', prefs.showAutoModel !== false);
-  showAuto.onchange = () => {
-    if (!showAuto.checked && prefs.autoModel) {
-      showAuto.checked = true;
-      return (status.textContent = 'Scegli prima un modello con Usa.');
-    }
-    prefs.showAutoModel = showAuto.checked;
-    applyPrefs();
-  };
-  section.append(el('b', '', 'Livelli visibili in chat'), choices, advanced);
+  section.append(btn('Thinking Force · Budget e ragionamento',thinkingSettings7),el('b', '', 'Livelli visibili in chat'), choices, advanced);
   for (let v of LEVELS) {
     let c = check(choices, LABELS[v], preferredEfforts().includes(v));
 
@@ -1399,7 +1396,7 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
         k = p + ':' + x.id,
         card = el('div', 'catalog-full-row'),
         desc = el('div', 'catalog-name');
-      desc.append(el('b', '', modelName(x.id,p)),el('small','',x.id));
+      desc.append(el('b', '', modelName(x.id,p)),el('small','',x.id));const customDesc=modelPresentation(p,x.id,prefs.modelAliases).description;if(customDesc)desc.append(el('small','model-desc7',customDesc));
       let caps = capFor(p, x.id, 'none'),
         levels = supported(caps)
           .filter((e) => e !== 'auto')
@@ -1423,11 +1420,6 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
           let set = new Set(favoriteIds());
           set.has(k) ? set.delete(k) : set.add(k);
           prefs.favorites = [...set];
-          if (!set.has(k) && k === prefs.provider + ':' + prefs.model) {
-            showAuto.checked = true;
-            prefs.showAutoModel = true;
-            setModel(p==='custom'?'nvidia':p, null);
-          }
           save('nex-prefs', prefs);
           draw();
         },
@@ -1452,7 +1444,7 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
         'catalog-use',
       );
       use.disabled = x.selectable === false;
-      card.append(desc, star, use,btn('Nome / fascia',()=>editModelAlias(p,x.id,()=>catalogSettings(onPick,p)),'catalog-alias'));
+      card.append(desc, star, use,btn('Nome / fascia / descrizione',()=>editModelAlias(p,x.id,()=>catalogSettings(onPick,p)),'catalog-alias'));
       if(['groq','nara','openrouter'].includes(p)&&x.selectable===true&&!caps.visionKnown&&!caps.visionDeclared&&!caps.vision){
         card.append(btn('Vision manuale',()=>{if(!confirm('Il catalogo non dichiara Vision. Hai verificato che questo modello accetti immagini?'))return;if(setModel(p,x)){prefs.vision=true;applyPrefs();$('modal').close();onPick?.();}},'outline'));
       }
@@ -1504,7 +1496,7 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
   refresh();
 }
 function experienceSettings() {
-  let b = modal('Esperienza Omni-6.8'),
+  let b = modal('Esperienza Omni-7.0'),
     c = el('div', 'omni5-section');
   b.append(c);
   for (let [k, label, sub] of [
@@ -1903,6 +1895,9 @@ async function api(path, body, signal, raw = false) {
       referrerPolicy: 'no-referrer',
       body: JSON.stringify(body),
       signal,
+    }).catch(e => {
+      if (signal?.aborted || e?.name === 'AbortError') throw e;
+      throw Object.assign(Error('Connessione al proxy interrotta. Controlla rete e servizio, poi riprova. La richiesta potrebbe essere già arrivata al provider.'), {code:'NEX_NETWORK'});
     });
   if (body.provider === 'groq' && path === '/chat') {
     if ((body.personalGroqKey || '') === groqKey()) {captureGroqQuota(r, body.model, seq); if(path==='/chat' && quotaView?.root.isConnected) refreshShared(false);}
@@ -1943,7 +1938,7 @@ async function readStream(r, onChunk, onMeta = () => {}) {
     onMeta({
       nonstream: true,
       usage: j.usage || j.x_groq?.usage,
-      reasoning: String(choice?.message?.reasoning_content || choice?.message?.reasoning || '').length,
+      reasoning: reasoningText(choice?.message).length,reasoningText:reasoningText(choice?.message),
     });
     return choice.finish_reason || 'unknown';
   }
@@ -1971,7 +1966,7 @@ async function readStream(r, onChunk, onMeta = () => {}) {
       v = c?.delta?.content;
     onMeta({
       usage: j.usage || j.x_groq?.usage,
-      reasoning: String(c?.delta?.reasoning_content || c?.delta?.reasoning || '').length,
+      reasoning: reasoningText(c?.delta).length,reasoningText:reasoningText(c?.delta),
     });
     if (typeof v === 'string') onChunk(v);
     if (c?.finish_reason) finish = c.finish_reason;
@@ -2207,7 +2202,7 @@ async function generate(regenerate = false, resume = false) {
   aborter = new AbortController();
   iconize($('send'), 'stop', 'Interrompi');
   $('send').setAttribute('aria-label', 'Interrompi');
-  streamText = '';
+  streamText = '';streamReasoning7='';reasonNode7=null;
   streamPainted = 0;
   streamStatus = 'Preparazione…';
   try {
@@ -2507,6 +2502,7 @@ async function generate(regenerate = false, resume = false) {
       if(provider==='groq'){prefs.groqQuotaModel=selected;groqQuota=quotaForModel(selected);}
       actualEffort =
         prefs.forceEffort && !fallback && !usingAuto ? prefs.effort : chooseEffort(cap, prefs.effort, usingAuto && !fallback);
+      const think=thinkingConfig(prefs.thinking7);if(think.force)actualEffort=chooseEffort(cap,think.level,true);if(kind!=='continue')streamReasoning7='';const instruction=thinkingPrompt(think,provider,selected,cap);if(instruction){bodyMessages=bodyMessages.map((m,i)=>i===0&&m.role==='system'?{...m,content:String(m.content)+instruction}:m);activity.push('Thinking Force · '+think.level+' · budget '+(thinkingTarget(think,provider,selected,cap).target||'AUTO')+' (preferenza; supporto variabile)');}
       const images=fitVisionImages(bodyMessages,cap.maxImages);
       if(images.omitted)activity.push('Vision · '+images.omitted+' immagini precedenti non reinviate per il limite del modello');
       const fitted=fitMessages(images.messages,effectiveInputLimit(workMode(),cap.contextTokens),{summarize:prefs.compact});
@@ -2544,7 +2540,8 @@ async function generate(regenerate = false, resume = false) {
           kind,
           fallback,
           outputHint,
-          forceEffort: !fallback && !usingAuto && prefs.forceEffort,
+          thinking7:think,
+          forceEffort: !think.force && !fallback && !usingAuto && prefs.forceEffort,
         },
         aborter.signal,
         true,
@@ -2568,7 +2565,7 @@ async function generate(regenerate = false, resume = false) {
           writeCheckpoint();
           paintStream();
         },
-        (meta) => metricChunk('', meta),
+        (meta) => {metricChunk('', meta);appendReasoning7(meta.reasoningText);},
       );
       metricEnd();
       paintStream();
@@ -2644,12 +2641,13 @@ async function generate(regenerate = false, resume = false) {
 
     ensureNoKey(streamText);
     if (startUser !== user) throw Error('Account cambiato');
+    const responseId7=uuid();if(prefs.thinking7?.show&&streamReasoning7){reasoning7.set(responseId7,streamReasoning7);while(reasoning7.size>20)reasoning7.delete(reasoning7.keys().next().value);}
     await updateChat(id, (x) => {
       if (x.lock?.id !== lock) throw Error('Sessione di generazione scaduta');
       if (regenerate && x.messages.at(-1)?.id !== regenerate) throw Error('Risposta originale cambiata');
       if (regenerate && ['stop', 'unknown', 'length'].includes(finishReason)) x.messages.pop();
       x.messages.push({
-        id: uuid(),
+        id: responseId7,
         role: 'assistant',
         requester: prefs.name,
         provider,
@@ -2704,7 +2702,7 @@ async function generate(regenerate = false, resume = false) {
     if (lastError?.wait && finishReason === 'interrupted') blockedNotice(lastError);
   } catch (e) {
     if (e.wait) blockedNotice(e);
-    else notice(e.name === 'AbortError' ? 'Generazione interrotta.' : e.message);
+    else notice(e.name === 'AbortError' ? 'Generazione interrotta.' : /^(load failed|failed to fetch|networkerror|network request failed)$/i.test(e.message||'') ? 'Connessione interrotta. Il messaggio resta nella chat se già salvato; controlla la rete e riprova.' : e.message);
     if (streamText.trim() && startUser === user) {
       writeCheckpoint(true);
       recoverText(streamText);
@@ -2724,7 +2722,7 @@ async function generate(regenerate = false, resume = false) {
     wakeLock = null;
     checkpoint = null;
     document.documentElement.classList.remove('generating');
-    streamText = '';
+    streamText = '';streamReasoning7='';reasonNode7=null;
     streamChat = null;
     streamNode = null;
     if (streamPaint) cancelAnimationFrame(streamPaint);
@@ -2854,7 +2852,7 @@ function groqSettings() {
       },
       'primary',
     ),
-    btn('Usa AUTO · Groq',()=>{if(setModel('groq',null)){$('modal').close();switchTab('chat');}}),
+    btn('Routing Groq',()=>catalogSettings(undefined,'groq')),
     btn('Configura fallback', fallbackSettings),
     btn('Rimuovi chiave', () => {
       sessionStorage.removeItem(groqSlot());
@@ -3011,6 +3009,8 @@ function renderWorkspace() {
     });
   } else if (activeTab === 'apps') {
     panelRow(page, 'plus', 'Canvas Studio', 'Codice, documenti e mini app', () => appEditor());
+    panelRow(page, 'file', 'Text Lab', 'Conteggio parole, caratteri, token stimati',()=>localTool7('text'));
+    panelRow(page, 'file', 'JSON Lab', 'Valida, formatta e compatta JSON',()=>localTool7('json'));
     panelRow(page, 'chart', 'School Tracker', 'Registro voti e media · locale', gradeTracker);
     let list = load('nex44-apps', []).sort(
       (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updated - a.updated,
@@ -3028,7 +3028,9 @@ function renderWorkspace() {
     panelRow(page,'even','Aspetto',THEMES.length+' stili · anteprima immediata',appearancePanel);
     panelRow(page, 'settings', 'Profili e istruzioni', 'Identità e preferenze', profile);
     panelRow(page, 'settings', 'Modelli e intelligenza', 'Vetrina, livelli e Force', () => catalogSettings());
-    panelRow(page, 'even', 'Esperienza Omni-6.8', 'Animazioni, Self Check, Task Engine', experienceSettings);
+    panelRow(page, 'even', 'Thinking Force', 'Livello, budget e ragionamento esposto dal provider',thinkingSettings7);
+    panelRow(page, 'even', 'Esperienza Omni-7.0', 'Animazioni, Self Check, Task Engine', experienceSettings);
+    panelRow(page, 'settings', 'Omni 7 · Personalizzazione', '40 nuovi controlli locali', customization7);
     panelRow(page, 'settings', 'Personalizzazione avanzata', 'Sfondi, caratteri, percentuali e vetro', advancedAppearance);
     panelRow(page, 'chart', 'Usage e quote', 'Modelli, token, richieste e profili', usagePanel);
     panelRow(page, 'file', 'Archiviazione', 'Spazio e pulizia locale', storagePanel);
@@ -3269,7 +3271,7 @@ function displayHistory(parent, data) {
 function adminPanel() {
   const b=modal('Accesso riservato');
   const code=field(b,'Codice amministratore','',{type:'password'});code.autocomplete='off';code.maxLength=256;
-  const status=el('p','muted','Il codice è verificato dal Worker e non viene memorizzato.');
+  const status=el('p','muted','Il codice è verificato dal Worker e non viene memorizzato. Se il backend Dev non è installato, questa funzione non è disponibile.');
   const enter=btn('Accedi',async()=>{const secret=code.value;if(!secret)return;enter.disabled=true;try{const result=await api('/limits',{action:'read',code:secret});code.value='';if(!b.contains(enter)||!$('modal').open)return;adminEditor(secret,result.limits);}catch(e){status.textContent=e.message;code.value='';}finally{enter.disabled=false;}},'primary');
   code.onkeydown=e=>{if(e.key==='Enter')enter.click();};b.append(status,enter);
 }
@@ -4304,7 +4306,7 @@ function altSettings(provider){
   if(nara&&altKey(provider)!==v)await revokeNara();
   (remember.checked?localStorage:sessionStorage).setItem(altSlot(provider),v);(remember.checked?sessionStorage:localStorage).removeItem(altSlot(provider));key.value='';clearAltCatalog(provider);
   try{const items=await loadCatalog(provider,true);b.append(el('p','muted',nara?'Chiave verificata: '+items.length+' modelli nel catalogo, '+items.filter(x=>x.selectable).length+' compatibili con la chat.':items.filter(x=>x.selectable).length+' modelli gratuiti selezionabili.'));}catch(e){b.append(el('p','muted',e.message));}
- },'primary'),btn('Usa AUTO · '+providers[provider],()=>{if(setModel(provider,null)){$('modal').close();switchTab('chat');}}),btn(nara?'Tutti i modelli':'Modelli e preferiti',()=>catalogSettings(undefined,provider)),btn(nara?'Scegli un modello':'Usa un modello gratuito',async()=>{try{let items=await loadCatalog(provider,true);if(!nara)items=items.filter(x=>x.selectable);const q=modal(nara?'Catalogo NaraRouter':'Modelli gratuiti');if(!items.length)q.append(el('p','muted',nara?'La chiave non restituisce alcun modello.':'Nessun modello a costo zero verificato.'));for(const m of items){const label=modelName(m.id,provider)+(nara?(m.selectable===false?' · Non chat / non disponibile':m.zeroPriceVerified?' · Prezzo zero':' · Quota account'):'');const item=btn(label,()=>{if(!setModel(provider,m))return;prefs.effort='auto';prefs.favorites=[...new Set([...favoriteIds(),provider+':'+m.id])];applyPrefs();$('modal').close();switchTab('chat');});item.disabled=m.selectable===false;q.append(item);}}catch(e){notice(e.message);}}),btn('Rimuovi chiave',async()=>{if(nara)await revokeNara();localStorage.removeItem(altSlot(provider));sessionStorage.removeItem(altSlot(provider));clearAltCatalog(provider);$('modal').close();}));
+ },'primary'),btn('Impostazioni routing',()=>catalogSettings(undefined,provider)),btn(nara?'Tutti i modelli':'Modelli e preferiti',()=>catalogSettings(undefined,provider)),btn(nara?'Scegli un modello':'Usa un modello gratuito',async()=>{try{let items=await loadCatalog(provider,true);if(!nara)items=items.filter(x=>x.selectable);const q=modal(nara?'Catalogo NaraRouter':'Modelli gratuiti');if(!items.length)q.append(el('p','muted',nara?'La chiave non restituisce alcun modello.':'Nessun modello a costo zero verificato.'));for(const m of items){const label=modelName(m.id,provider)+(nara?(m.selectable===false?' · Non chat / non disponibile':m.zeroPriceVerified?' · Prezzo zero':' · Quota account'):'');const item=btn(label,()=>{if(!setModel(provider,m))return;prefs.effort='auto';prefs.favorites=[...new Set([...favoriteIds(),provider+':'+m.id])];applyPrefs();$('modal').close();switchTab('chat');});item.disabled=m.selectable===false;q.append(item);}}catch(e){notice(e.message);}}),btn('Rimuovi chiave',async()=>{if(nara)await revokeNara();localStorage.removeItem(altSlot(provider));sessionStorage.removeItem(altSlot(provider));clearAltCatalog(provider);$('modal').close();}));
 }
 function attachmentMenu(){
  const items=[['camera','Fotocamera',()=>$('cameraFile').click()],['image','Foto',()=>$('imageFile').click()],['attach','File',()=>$('file').click()]];
@@ -4320,6 +4322,7 @@ function advancedAppearance(){
   const b=modal('Personalizzazione avanzata');
   $('modal').classList.add('settings-page');
   const change=(k,label,options)=>{const f=field(b,label,prefs[k],{options});f.onchange=()=>{prefs[k]=f.value;applyPrefs();};return f;};
+  b.append(btn('Omni 7 · 40 nuove opzioni',customization7,'primary'));
   b.append(el('h3','','Sfondo'));
   change('backgroundStyle','Stile',[['auto','Adattivo al tema'],['aurora','Aurora'],['nebula','Nebula'],['ocean','Onde'],['mesh','Mesh'],['stars','Stelle'],['plain','Tinta unita']]);
   change('backgroundIntensity','Intensità',[['low','Leggera'],['medium','Media'],['high','Intensa']]);
@@ -4342,6 +4345,17 @@ async function saveNote(spec){
  if(await copySource(value))notice('Nota copiata. Incollala in Note.');
 }
 
+function thinkingSettings7(){
+ const b=modal('Thinking Force');const p=thinkingConfig(prefs.thinking7);const force=check(b,'Thinking Force via prompt',p.force), level=field(b,'Livello richiesto',p.level,{options:[['low','Low'],['medium','Medium'],['high','High'],['extra','XHigh'],['max','Max']]}), mode=field(b,'Budget ragionamento',p.budgetMode,{options:[['auto','0 · Automatico (provider)'],['recommended','Consigliato da Omni'],['custom','Personalizzato'],['maximum','Massimo teorico stimato']]}), budget=field(b,'Token personalizzati (0 = automatico)',p.budget,{type:'number'}), show=check(b,'Mostra ragionamento restituito dal provider',p.show);budget.min=0;budget.max=65536;budget.step=1;
+ const info=el('p','muted');const update=()=>{const v=thinkingConfig({force:force.checked,level:level.value,budgetMode:mode.value,budget:Number(budget.value),show:show.checked});prefs.thinking7=v;budget.disabled=mode.value!=='custom';const c=capFor(prefs.provider,prefs.model,prefs.mode),t=thinkingTarget(v,prefs.provider,prefs.model,c);info.textContent=(prefs.autoModel?'AUTO: il modello sarà valutato al momento dell’invio. ':t.native?'Budget nativo documentato: fino a '+t.native+' token (richiede Worker V7). ':'Budget nativo non verificato: obiettivo via prompt. ')+(t.target?'Obiettivo '+t.target+' token.':'Automatico: decide il modello.');if(!v.show){reasoning7.clear();streamReasoning7='';}applyPrefs();};for(const x of [force,level,mode,budget,show])x.onchange=update;
+ b.append(info,el('p','muted','Non forza un modello a ragionare realmente né garantisce un numero di token. Il testo viene mostrato solo se restituito dall’API in un campo di ragionamento. Rimane in RAM in questa pagina, non in Firebase. Può contenere errori o informazioni sensibili. Non è una spiegazione verificata.'),btn('Fine',()=>$('modal').close(),'primary'));update();
+}
+function customization7(){
+ const b=modal('Aspetto · Omni 7');const value=validated7(prefs.custom7);b.append(el('p','muted','40 controlli locali. Non cambiano modello, quote o impostazioni di altri utenti.'));
+ const groups=new Map();for(const [key,group,label,options] of OPTIONS){if(!groups.has(group)){const d=el('details','custom7-group');d.append(el('summary','',group));b.append(d);groups.set(group,d);}const d=groups.get(group);const input=Array.isArray(options)?field(d,label,value[key],{options}):check(d,label,value[key]);input.onchange=()=>{prefs.custom7={...validated7(prefs.custom7),[key]:Array.isArray(options)?input.value:input.checked};applyPrefs();};}
+ b.append(btn('Ripristina le 40 opzioni',()=>{prefs.custom7={...defaults7};applyPrefs();customization7();}),btn('Fine',()=>$('modal').close(),'primary'));
+}
+function localTool7(kind){const b=modal(kind==='json'?'JSON Lab':'Text Lab');b.classList.add('custom7-tools');const input=field(b,kind==='json'?'JSON da elaborare':'Testo da analizzare','',{multiline:true});const output=el('pre','');const run=compact=>{try{output.textContent=kind==='json'?formatJSON(input.value,compact):JSON.stringify(textStats(input.value),null,2);if(kind==='json')input.value=output.textContent;}catch(e){output.textContent='JSON non valido: '+e.message;}};b.append(btn(kind==='json'?'Formatta e valida':'Analizza',()=>run(false),'primary'));if(kind==='json')b.append(btn('Compatta',()=>run(true)));b.append(btn('Copia risultato',()=>copySource(output.textContent)),output,el('p','muted','Elaborazione locale, nessuna chiamata API. Token stimati come caratteri / 4.'));}
 function initShell() {
   document.querySelector('.composerWrap').prepend($('jumpBottom'));
   let nav = $('tabbar');

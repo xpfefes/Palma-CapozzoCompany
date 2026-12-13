@@ -1,3 +1,4 @@
+import {nativeThinking} from './thinking7.js';
 import { estimateMessages } from './context65.js';
 import { capability, nonChat, paidModel, retired, requestedEffort } from './model-caps.js';
 import { ledger, Blocked, LedgerError, validLimits, meter, fingerprint } from './usage.mjs';
@@ -363,7 +364,7 @@ export default {
       if (route === '/limits') {
         if (!admin) return reply({ error: 'Amministratore richiesto' }, 403);
         const secret=env.NEX_ADMIN_CODE;
-        if(typeof secret!=='string'||secret.length<12||secret.length>256) return reply({error:'Configura NEX_ADMIN_CODE nei Secrets Cloudflare (12–256 caratteri).'},403);
+        if(typeof secret!=='string'||secret.length<8||secret.length>256) return reply({error:'Configura NEX_ADMIN_CODE nei Secrets Cloudflare (8–256 caratteri).'},403);
         const supplied=typeof data.code==='string'&&data.code.length<=256?data.code:'';
         const digest=async v=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
         const [a,b]=await Promise.all([digest(secret),digest(supplied)]);
@@ -556,6 +557,7 @@ export default {
           return reply({ error: e.message + '. Usa AUTO o Force Effort.' }, 400);
         }
       }
+      if(route==='/chat'&&data.thinking7&&typeof data.thinking7==='object')nativeThinking(payload,provider,data.model,data.thinking7,cap);
       if(provider==='openrouter')payload.provider={max_price:{prompt:0,completion:0},allow_fallbacks:false};
       if (route === '/chat' && provider === 'nvidia') payload.stream_options = { include_usage: true };
       if (provider === 'groq') {
@@ -607,6 +609,7 @@ export default {
         });
         if (reservation.blocked) throw new Blocked(reservation);
         if (provider === 'nvidia' && reservation.maxTokens) payload.max_tokens = Math.min(payload.max_tokens,reservation.maxTokens);
+        if(payload.reasoning_budget!=null){if(payload.max_tokens<=1024)delete payload.reasoning_budget;else payload.reasoning_budget=Math.min(payload.reasoning_budget,payload.max_tokens-1024);}
         const start = Date.now();
         finish = (status, usage = {}, estimatedOutput = null, rejected = false) => {
           const settled=ledger(env,'finish',{

@@ -11,7 +11,7 @@ for(const c of cases){const {ledger,at}=setup();let n=0,r;for(let i=0;i<200;i++)
 const {ledger,db,at}=setup({NEX_LIMIT_FIVE:'160',NEX_LIMIT_WEEK:'200'});assert.deepEqual(ledger.limits(),{minute:40,five:40,week:240});
 db.prepare(`INSERT INTO events(id,at,provider,model,profile,actor,credential,kind,retry,fallback,credits,workmode,rate,status) VALUES('old',?,'nvidia','m','a','a','key','chat',0,0,10,'chat',10,200)`).run(at-1000);
 let w=ledger.apply('snapshot',{workmode:'chat'},at).windows;assert.equal(w[0].used,10);assert.equal(w[1].used,10);
-assert(ledger.apply('configure',{limits:{five:40,week:241}},at).error);assert(ledger.apply('configure',{limits:{five:40,week:10}},at).ok);
+assert(ledger.apply('configure',{limits:{five:40,week:20001}},at).error);assert(ledger.apply('configure',{limits:{five:50,week:300}},at).ok);assert.equal(ledger.limits().week,300);assert(ledger.apply('configure',{limits:{five:40,week:10}},at).ok);
 for(const workmode of ['chat','duty'])assert(ledger.apply('reserve',{...base,workmode},at).blocked.some(w=>w.key==='week'));
 assert(ledger.apply('reserve',{...base,provider:'groq'},at).id);
 assert.equal(charge(65536,weight('kimi-k3.1','max','duty')),1);

@@ -1,0 +1,34 @@
+NEX OMNI 7.0 — PERSONAL INTELLIGENCE
+Base: 6.7 + Hotfix + VisionFix, con selettore evoluto dalla 6.8.
+
+INSTALLAZIONE
+- Frontend: caricare i file JS/CSS/HTML della radice dello ZIP su GitHub Pages, sostituendo quelli esistenti. Non eliminare config.js, wrangler.toml, manifest, icone, workflow, regole Firebase o chiavi esistenti.
+- Edizione Frontend: nessun cambiamento a Cloudflare. Alias, quattro modelli in evidenza per provider, descrizioni, 40 opzioni locali, Thinking Force via prompt, visualizzazione dei campi di ragionamento già restituiti e strumenti locali funzionano senza il nuovo Worker. I parametri nativi aggiuntivi e Dev limiti non sono disponibili col backend 6.7.
+- Edizione completa: oltre al frontend, pubblicare worker.mjs, usage.mjs e thinking7.js nello stesso Worker esistente (mantenere tutti i moduli importati). Se il workflow aggiorna già il Worker da GitHub, non serve cambiare Wrangler o Firebase. Nessuna nuova migrazione Durable Object. Configurare il secret solo se si desidera Dev limiti.
+- Ricaricare la PWA dopo la pubblicazione. Il service worker usa un nuovo nome cache.
+
+MODELLI
+Impostazioni > Modelli e intelligenza > Nome / fascia / descrizione. Alias, descrizione (massimo 180 caratteri) e fascia sono locali e non alterano l'ID API o i consumi. Selezionare fino a quattro modelli principali per provider; se nessuna scelta manuale è impostata, Omni propone fino a quattro candidati disponibili. Il catalogo completo è in Altri modelli. AUTO si attiva dalle impostazioni del catalogo, non dalla schermata principale. Il selettore classico resta opzionale. Le fasce automatiche sono indicative, non un benchmark.
+
+40 NUOVI CONTROLLI
+Impostazioni > Omni 7 · Personalizzazione. Colori, contrasto, sfondi, texture, ombre, bordi, font, peso, interlinea, spaziatura, larghezza, codice, titoli, stile messaggi, avatar, nomi, orari, fonti, immagini, barra di scrittura, pulsante invio, indicatori, home e navigazione. I 26 temi e le opzioni precedenti restano. Preferenze locali.
+
+THINKING FORCE
+Impostazioni > Thinking Force. Livello via prompt Low/Medium/High/XHigh/Max. Budget automatico (0), raccomandato da Omni, personalizzato, massimo teorico. I valori via prompt non garantiscono un numero di token o un aumento reale di capacità. Il Worker V7 invia reasoning_budget solo ai modelli NVIDIA con parametro documentato e verificato nella lista interna, rispettando cap e budget output. Groq Qwen 3.8 27B usa reasoning_format parsed quando si abilita la visualizzazione. Altri provider dipendono dai campi restituiti. La funzione mostra soltanto il testo di ragionamento esplicitamente inviato dall'API, non recupera ragionamenti privati non esposti. Tracce in RAM, massimo 20 risposte e 100000 caratteri per traccia, non salvate in Firebase; spariscono al ricaricamento. Le tracce possono contenere errori o dati sensibili. Nessuna esecuzione HTML.
+
+TOOLS
+Apps > Text Lab (statistiche di testo, token stimati) e JSON Lab (validazione/formattazione/compattazione). Entrambi locali, nessuna inferenza.
+
+DEV LIMITI (FACOLTATIVO, WORKER V7)
+Il codice segreto non è incluso nei file. Non usare il codice già scritto in chat: sceglierne uno nuovo e lungo, almeno 12 caratteri. Aggiungerlo solo come secret NEX_ADMIN_CODE nel Worker esistente. Opzionale NEX_ADMIN_UIDS con UID autorizzati separati da virgola. Senza secret il pannello non funziona, ma la chat resta attiva. Non inserire il codice in GitHub o nel JSON. In Usage toccare 5 volte rapidamente la scritta Usage limits · NVIDIA, inserire codice. Verifica server-side ad ogni lettura/scrittura; blocco temporaneo dopo 5 errori per UID in 15 minuti. Si possono importare/esportare limiti via JSON e confermare la modifica condivisa. Intervallo interno 1–20000 per sessione e settimana, 1–40 al minuto. Valori iniziali 40/240; la configurazione già salvata ha precedenza. Non azzera lo storico, non aumenta le quote reali NVIDIA. Non registrare corpi delle richieste contenenti il codice in log esterni.
+
+LIMITI E FUNZIONI MANTENUTI
+40 unità/5 ore, 240/settimana (salvo configurazione già salvata); Chat 0,25/0,5/1 e Duty 1 per inferenza. Entrambe consumano entrambe le finestre. Reset bonus 7,5% al giorno attivo. Provider alternativi indipendenti (eventuali chiamate NVIDIA contano). NaraRouter può consumare saldo oltre quota inclusa. CTX 27K/54K, SVG, Even Mini, VisionFix e strumenti precedenti mantenuti. Nessun Computer Use o lavoro autonomo in background.
+
+VERIFICA
+9 suite Node passate; sintassi moduli verificata. Test Chromium offline su app reale con catalogo e storage simulati: quattro modelli, AUTO nascosto, 40 controlli, accento, impostazioni Thinking, JSON Lab. Nessun deployment effettuato; Safari e chiavi/API reali non verificati. Non sono state collaudate visivamente tutte le combinazioni dei 40 controlli.
+
+FONT & MATH FIX (build 701)
+Aggiornamento completo della 7.0, installabile sopra la 6.8. Tutti i file runtime sono nella radice; caricare anche math7.js, math7-config.js, mathjax-tex-svg.js e LICENSE-MathJax.txt. La cartella tests contiene solo test di sviluppo e non è necessaria sul sito. Conservare config.js, manifest, icone, workflow, wrangler.toml e configurazione Firebase esistenti: non sono inclusi nello ZIP. Il Worker e usage.mjs della 7.0 sono inclusi e invariati rispetto al pacchetto completo precedente. Se non si vuole aggiornare il backend, omettere worker.mjs e usage.mjs; Dev Controls e parametri nativi nuovi richiedono comunque il Worker 7.0. Nessuna nuova migrazione o modifica dei limiti.
+Font di sistema per entrambi i partecipanti come default; la scelta Tema/Serif/Monospace si applica ora a entrambi. Il codice resta monospace. Le formule LaTeX inline e display (dollari e delimitatori con backslash) vengono renderizzate localmente da MathJax 3.2.1, Apache-2.0, senza font esterni; quelle non valide restano testo. Il codice non viene eseguito né interpretato come formula. Il motore locale aumenta il peso dello ZIP. Cache PWA aggiornata. L'errore di rete Safari 'Load failed' ora ha un messaggio esplicativo: nessun retry automatico aggiunto a richieste di esito incerto, per evitare duplicazioni. La causa della disconnessione reale non è determinabile dallo screenshot.
+Test build 701: nove suite Node passate; Chromium offline ha verificato il selettore, le opzioni, font uguali per messaggi utente/AI, quattro formule (incluso allineamento e frazione), codice letterale e mancata esecuzione HTML. Nessun test su Safari reale, servizio pubblicato o chiavi API reali. Lo screenshot della matematica è una conversazione di test, non una risposta effettiva del provider.
