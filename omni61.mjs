@@ -14,12 +14,12 @@ const db=new DatabaseSync(':memory:');const state={storage:{sql:{exec(sql,...a){
 const o=new SharedUsage(state,{}),at=1800000000000;o.ensureModeSchema();db.prepare('INSERT INTO bonus VALUES(1,?,0,0,NULL,NULL)').run(Math.floor(at/86400000));
 const base={actor:'sameuid',profile:'Giuseppe',model:'moonshotai/kimi-k3.1-pro',provider:'nvidia',credential:'',kind:'chat',retry:false,fallback:false,maxTokens:65536,effort:'max',workmode:'duty'};
 const windows=()=>o.apply('snapshot',{workmode:'duty'},at).windows;
-let r=o.apply('reserve',base,at);assert.equal(windows()[0].used,64);assert.equal(windows()[0].pending,1);
-o.apply('finish',{id:r.id,status:200,input:null,output:null,estimatedOutput:500,duration:1},at);assert.equal(windows()[0].used,16);assert.equal(windows()[0].pending,0);assert.equal(windows()[0].estimated,1);assert.equal(db.prepare('SELECT outp FROM events WHERE id=?').get(r.id).outp,null);
-let r2=o.apply('reserve',{...base,workmode:'chat'},at);o.apply('finish',{id:r2.id,status:404,input:null,output:null,rejected:true,duration:1},at);assert.equal(windows()[0].used,16);assert.equal(windows()[1].used,16);
-let r3=o.apply('reserve',{...base,workmode:'chat'},at);o.apply('finish',{id:r3.id,status:200,input:50,output:100,duration:1},at);assert.equal(windows()[0].used,18);assert.equal(windows()[1].used,16);
+let r=o.apply('reserve',base,at);assert.equal(windows()[0].used,1);assert.equal(windows()[0].pending,1);
+o.apply('finish',{id:r.id,status:200,input:null,output:null,estimatedOutput:500,duration:1},at);assert.equal(windows()[0].used,1);assert.equal(windows()[0].pending,0);assert.equal(windows()[0].estimated,1);assert.equal(db.prepare('SELECT outp FROM events WHERE id=?').get(r.id).outp,null);
+let r2=o.apply('reserve',{...base,workmode:'chat'},at);o.apply('finish',{id:r2.id,status:404,input:null,output:null,rejected:true,duration:1},at);assert.equal(windows()[0].used,1);assert.equal(windows()[1].used,1);
+let r3=o.apply('reserve',{...base,workmode:'chat'},at);o.apply('finish',{id:r3.id,status:200,input:50,output:100,duration:1},at);assert.equal(windows()[0].used,2);assert.equal(windows()[1].used,2);
 // Repeated settlement must not charge twice.
-o.apply('finish',{id:r3.id,status:200,input:50,output:30000,duration:1},at);assert.equal(windows()[0].used,18);
+o.apply('finish',{id:r3.id,status:200,input:50,output:30000,duration:1},at);assert.equal(windows()[0].used,2);
 // Persist 404 cooldown across worker instances.
 o.apply('modelUnavailable',{credential:'keyhash',model:'kimi'},at);assert.deepEqual(o.apply('modelStatus',{credential:'keyhash'},at+1).unavailable,['kimi']);assert.deepEqual(o.apply('modelStatus',{credential:'keyhash'},at+600000).unavailable,[]);
 let result,finished=false;

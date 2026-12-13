@@ -1,0 +1,8 @@
+NEX Omni 6.7 — NaraRouter integrato
+
+Il fix è già incluso nel pacchetto completo 6.7. Non installare altri fix 6.5/6.6 sopra questo.
+
+NaraRouter: mostra tutti gli ID validi restituiti dal catalogo autenticato; modelli non chat/inattivi non selezionabili. Prezzo zero dichiarato distinto da quota account / possibili addebiti. Per ogni inferenza con prezzo non verificato come zero, serve una chiave personale e una conferma esplicita. Il Worker ricontrolla il catalogo prima di inviare la richiesta. Non esiste una garanzia di gratuità fuori quota: controllare il saldo e le impostazioni del provider; non ricaricare il saldo se si vuole restare gratuiti. Nessun acquisto o ricarica eseguito da Omni.
+
+Docs: https://router.bynara.id/docs
+Il filtro di OpenRouter rimane immutato. Il catalogo dipende dalla chiave, non da una lista pubblica. Nessuna chiave reale utilizzata nei test.

@@ -1,10 +1,10 @@
-const CACHE = 'nex-shell-omni65-v1';
+const CACHE = 'nex-shell-omni66-nara1';
 const ASSETS = [
   './',
   './index.html',
-  './style.css?v=65',
+  './style.css?v=67',
   ...['app', 'agent', 'intelligence', 'artifacts', 'omni-shell', 'model-caps', 'quota', 'task', 'themes', 'sync-state', 'context65'].map(
-    (x) => './' + x + '.js?v=65',
+    (x) => './' + x + '.js?v=67',
   ),
 ];
 self.addEventListener('install', (e) =>

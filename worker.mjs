@@ -270,6 +270,13 @@ function freeAlt(provider,x){
  if(paidModel(x))return false;
  return !/^(?:auto|combo)\/|:online$/i.test(x.id)&&price&&[price.prompt??price.input,price.completion??price.output].every(v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number(v)===0)&&Object.values(price).every(v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number(v)===0);
 }
+// Nara's authenticated catalog lists account-entitled aliases, not just zero-priced models.
+function naraEntry(x) {
+ const e=entry('nara',x,[x.id]);
+ const zero=freeAlt('nara',x), inactive=retired(x);
+ return {...e,selectable:!inactive&&e.kind!=='other',autoEligible:false,
+   unavailable:inactive,quotaConsentRequired:!zero,zeroPriceVerified:!!zero};
+}
 function entry(provider, x, allowed) {
   let other = nonChat(x.id, x),
     paid = provider === 'nvidia' && paidModel(x),
@@ -357,7 +364,7 @@ export default {
         split(env.NEX_ADMIN_UIDS).includes(uid);
       if (route === '/limits') {
         if (!admin) return reply({ error: 'Amministratore richiesto' }, 403);
-        if (!validLimits(data.limits)) return reply({ error: 'Limiti non validi' }, 400);
+        if (!validLimits(data.limits)||data.limits.five>40||data.limits.week>240) return reply({ error: 'Limiti non validi: massimo 40 sessione, 240 settimana' }, 400);
         return reply(await ledger(env, 'configure', { limits: data.limits }));
       }
       if (route === '/usage') {
@@ -382,6 +389,7 @@ export default {
         return reply({ error: 'Chiave Groq non valida' }, 400);
       const alt=['openrouter','nara'].includes(provider);
       const altKey=typeof data.personalAltKey==='string'&&data.personalAltKey.length<300&& (provider==='openrouter'?/^sk-or-v1-[\w-]{10,}$/:/^sk-nry-[\w-]{10,}$/).test(data.personalAltKey)?data.personalAltKey:'';
+      if (alt && data.personalAltKey && !altKey) return reply({error:'Chiave personale non valida'},400);
       const key = personal ? data.personalGroqKey : alt&&altKey?altKey:env[secretNames[provider]],
         base = provider === 'custom' ? env.CUSTOM_BASE_URL : fixed[provider],
         allowed = split(env[provider.toUpperCase() + '_MODELS']);
@@ -414,8 +422,13 @@ export default {
           }
         }
         let r = await fetch(endpoint + '/models', { headers, redirect: 'error' });
-        if (!r.ok) return reply({ error: 'Catalogo provider non disponibile', upstream: r.status }, 502);
+        if (!r.ok) return reply({ error: r.status===401?'Chiave API rifiutata dal provider':r.status===403?'Accesso al catalogo negato dal provider':'Catalogo provider non disponibile', upstream: r.status }, [401,403,429].includes(r.status)?r.status:502);
         let j = await r.json();
+        if(provider==='nara') {
+          if(!Array.isArray(j.data))return reply({error:'Formato catalogo NaraRouter non valido'},502);
+          const seen=new Set();
+          return reply({data:j.data.filter(x=>validId(x?.id)&&!seen.has(x.id)&&seen.add(x.id)).map(naraEntry)});
+        }
         return reply({
           data: (j.data || [])
             .filter((x) => validId(x?.id) && (alt ? freeAlt(provider,x) : personal || allowed.includes(x.id)))
@@ -443,9 +456,14 @@ export default {
           return reply({ error: 'Questo modello richiede un endpoint diverso dalla chat' }, 400);
       } else if (alt) {
         const r=await fetch(endpoint+'/models',{headers,redirect:'error'});
-        if(!r.ok)return reply({error:'Catalogo gratuito non verificabile'},503);
+        if(!r.ok)return reply({error:'Catalogo provider non verificabile',upstream:r.status},[401,403,429].includes(r.status)?r.status:503);
         modelMeta=(await r.json()).data?.find(x=>x.id===data.model);
-        if(!modelMeta||!freeAlt(provider,modelMeta)||nonChat(data.model,modelMeta)||retired(modelMeta))return reply({error:'Zero Cost: prezzo gratuito non verificato'},403);
+        if(!modelMeta||nonChat(data.model,modelMeta)||retired(modelMeta))return reply({error:'Modello non disponibile per questa chiave o non compatibile con la chat'},403);
+        if(provider==='openrouter'&&!freeAlt(provider,modelMeta))return reply({error:'Zero Cost: prezzo gratuito non verificato'},403);
+        if(provider==='nara'&&!freeAlt(provider,modelMeta)) {
+          if(!altKey)return reply({error:'Per usare la quota NaraRouter con possibili addebiti configura una chiave personale.'},403);
+          if(data.naraQuotaConsent!==true)return reply({error:'NaraRouter: conferma il possibile consumo di saldo prima di usare il modello.',code:'NARA_QUOTA_CONSENT'},403);
+        }
       } else if (!approved && !personal) return reply({ error: 'Modello non nella lista autorizzata' }, 403);
       if (provider === 'openrouter' && data.model!=='openrouter/free' && !data.model.endsWith(':free'))
         return reply({ error: 'Zero Cost: OpenRouter accetta solo modelli :free' }, 403);

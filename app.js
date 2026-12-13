@@ -1,10 +1,10 @@
-import { localLimit, effectiveInputLimit, estimateMessages, historyMessage, fitMessages, displayPercent } from './context65.js?v=65';
-import { upsertCommitted, mergeSnapshots } from './sync-state.js?v=65';
-import { THEMES, themeIds } from './themes.js?v=65';
-import { planTurn, localAudit } from './task.js?v=65';
-import { groqSnapshot, groqField, groqLocalEstimate } from './quota.js?v=65';
-import { icon, iconize, iconButton, replaceExact, copySource } from './omni-shell.js?v=65';
-import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE } from './model-caps.js?v=65';
+import { localLimit, effectiveInputLimit, estimateMessages, historyMessage, fitMessages, displayPercent } from './context65.js?v=67';
+import { upsertCommitted, mergeSnapshots } from './sync-state.js?v=67';
+import { THEMES, themeIds } from './themes.js?v=67';
+import { planTurn, localAudit } from './task.js?v=67';
+import { groqSnapshot, groqField, groqLocalEstimate } from './quota.js?v=67';
+import { icon, iconize, iconButton, replaceExact, copySource } from './omni-shell.js?v=67';
+import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE } from './model-caps.js?v=67';
 import {
   MODELS,
   VISION_MODELS,
@@ -15,10 +15,10 @@ import {
   parseCalls,
   parseCalculations,
   ARTIFACT_INSTRUCTIONS,
-} from './agent.js?v=65';
-import { calculate } from './agent.js?v=65';
-import { CORE_PROMPT, UI_PROMPT, compactHistory, parseUI, mountUI, responseBlocks, uiText } from './intelligence.js?v=65';
-import { artifactSpec, downloadFile, previewFile } from './artifacts.js?v=65';
+} from './agent.js?v=67';
+import { calculate } from './agent.js?v=67';
+import { CORE_PROMPT, UI_PROMPT, compactHistory, parseUI, mountUI, responseBlocks, uiText } from './intelligence.js?v=67';
+import { artifactSpec, downloadFile, previewFile } from './artifacts.js?v=67';
 const $ = (id) => document.getElementById(id),
   cfg = window.NEX_CONFIG || {},
   uuid = () => crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`,
@@ -111,7 +111,7 @@ let catalogCache = null,
   checkpoint = null,
   checkpointAt = 0,
   wakeLock = null;
-const providers = { nvidia: 'NVIDIA NIM', groq: 'Groq', openrouter: 'OpenRouter Free', nara: 'NaraRouter Free', custom: 'Custom API' };
+const providers = { nvidia: 'NVIDIA NIM', groq: 'Groq', openrouter: 'OpenRouter Free', nara: 'NaraRouter', custom: 'Custom API' };
 let turnWorkMode=null;
 const workMode=()=> (turnWorkMode || current()?.workmode || prefs.workmode)==='duty'?'duty':'chat';
 
@@ -1076,11 +1076,11 @@ function allowedEfforts(auto, provider, model, protocol) {
 }
 async function loadCatalog(provider, refresh = false, signal) {
   let cache = catalogRequests.get(provider);
-  const epoch = groqSequence;
+  const epoch = groqSequence, personalAlt = ['nara','openrouter'].includes(provider)?altKey(provider):null;
   if (!refresh && cache && Date.now() - cache.at < 300000) return cache.data;
   let r = await api('/models', { provider, refresh }, signal),
     data = Array.isArray(r.data) ? r.data.filter((x) => typeof x.id === 'string') : [];
-  if (epoch !== groqSequence) throw Error('Credenziale cambiata.');
+  if (epoch !== groqSequence || (personalAlt!==null && personalAlt!==altKey(provider))) throw Error('Credenziale cambiata.');
   for (let k of modelMetadata.keys()) if (k.startsWith(provider + ':')) modelMetadata.delete(k);
   for (let x of data) modelMetadata.set(provider + ':' + x.id, x);
   catalogRequests.set(provider, { at: Date.now(), data });
@@ -1294,7 +1294,7 @@ function models(event, onPick, initial) {
   placeIntelligence();
   requestAnimationFrame(placeIntelligence);
 }
-function catalogSettings(onPick) {
+function catalogSettings(onPick, initialProvider = prefs.provider) {
   if (busy) return notice('Attendi la risposta.');
   let b = modal('Modelli e intelligenza'),
     section = el('div', 'omni5-section'),
@@ -1343,7 +1343,7 @@ function catalogSettings(onPick) {
     };
   }
   let catalog = el('div', 'omni5-section'),
-    provider = field(catalog, 'Provider', prefs.provider, { options: Object.entries(providers) }),
+    provider = field(catalog, 'Provider', initialProvider, { options: Object.entries(providers) }),
     search = el('input');
   search.type = 'search';
   search.placeholder = 'Cerca Mistral, Gemma, Kimi…';
@@ -1365,7 +1365,7 @@ function catalogSettings(onPick) {
     results.replaceChildren();
     const normalize = v=>String(v||'').toLowerCase().replace(/[^a-z0-9]+/g,'');
     const term=normalize(search.value);
-    let data = rows.filter(x=>(showOther.checked||x.selectable!==false) && (!term || normalize(x.id).includes(term) || normalize(x.name).includes(term)));
+    let data = rows.filter(x=>(provider.value==='nara'||showOther.checked||x.selectable!==false) && (!term || normalize(x.id).includes(term) || normalize(x.name).includes(term)));
     if(!data.length) results.append(el('p','muted','Nessun modello corrispondente nel catalogo restituito dalla tua chiave. Aggiorna il catalogo o cambia provider.'));
     status.textContent = `${data.length} visibili · ${rows.filter(x=>x.selectable!==false).length} selezionabili · ${rows.length} totali API`;
     for (let x of data) {
@@ -1388,7 +1388,7 @@ function catalogSettings(onPick) {
               : x.unavailable ? 'Non raggiungibile · riprova più tardi' : 'Non selezionabile'
             : (caps.vision ? (caps.visionDeclared ? 'Vision · ' : 'Vision¹ · ') : '') +
                 (levels.join(' · ') || 'Effort non verificato') +
-                (caps.source?.startsWith('profilo') ? '¹' : ''),
+                (caps.source?.startsWith('profilo') ? '¹' : '') + (p==='nara' ? (x.zeroPriceVerified?' · Prezzo zero dichiarato':' · Quota account / possibili addebiti') : ''),
         ),
       );
       let star = btn(
@@ -1475,7 +1475,7 @@ function catalogSettings(onPick) {
   refresh();
 }
 function experienceSettings() {
-  let b = modal('Esperienza Omni-6.5'),
+  let b = modal('Esperienza Omni-6.7'),
     c = el('div', 'omni5-section');
   b.append(c);
   for (let [k, label, sub] of [
@@ -1847,6 +1847,15 @@ async function api(path, body, signal, raw = false) {
     body = { ...body, manualConfirmed: true };
   body={...body,workmode:workMode()};
   if (['openrouter','nara'].includes(body.provider)&&altKey(body.provider))body.personalAltKey=altKey(body.provider);
+  if(path==='/chat'&&body.provider==='nara'){
+    const meta=modelMetadata.get('nara:'+body.model);
+    if(meta?.zeroPriceVerified!==true){
+      if(!body.personalAltKey)throw Error('Configura una chiave NaraRouter personale per usare la quota account.');
+      if(signal?.aborted)throw new DOMException('Richiesta annullata','AbortError');
+      if(!confirm('NaraRouter · '+body.model+'\nUsa la quota del tuo account. Se non è disponibile, il provider potrebbe addebitare il tuo saldo. Confermi questa inferenza?'))throw new DOMException('Richiesta NaraRouter non autorizzata','AbortError');
+      body.naraQuotaConsent=true;
+    }
+  }
   if (body.provider === 'groq' && groqKey()) body = { ...body, personalGroqKey: groqKey() };
   const seq = groqSequence;
   if (body.provider === 'groq' && path === '/chat' && quotaForModel(body.model).retryAt > now())
@@ -2958,7 +2967,7 @@ function renderWorkspace() {
       groqSettings,
     );
     panelRow(page,'connect','OpenRouter Free','Chiave e modelli gratuiti',()=>altSettings('openrouter'));
-    panelRow(page,'connect','NaraRouter Free','Solo prezzi zero verificabili',()=>altSettings('nara'));
+    panelRow(page,'connect','NaraRouter','Catalogo completo · quota account',()=>altSettings('nara'));
     panelRow(page, 'connect', 'NVIDIA', 'Apri il catalogo condiviso', () => {
       switchTab('chat');
       models({ currentTarget: $('modelBtn') });
@@ -2982,7 +2991,7 @@ function renderWorkspace() {
     panelRow(page,'even','Aspetto',THEMES.length+' stili · anteprima immediata',appearancePanel);
     panelRow(page, 'settings', 'Profili e istruzioni', 'Identità e preferenze', profile);
     panelRow(page, 'settings', 'Modelli e intelligenza', 'Vetrina, livelli e Force', () => catalogSettings());
-    panelRow(page, 'even', 'Esperienza Omni-6.5', 'Animazioni, Self Check, Task Engine', experienceSettings);
+    panelRow(page, 'even', 'Esperienza Omni-6.7', 'Animazioni, Self Check, Task Engine', experienceSettings);
     panelRow(page, 'settings', 'Personalizzazione avanzata', 'Sfondi, caratteri, percentuali e vetro', advancedAppearance);
     panelRow(page, 'chart', 'Usage e quote', 'Modelli, token, richieste e profili', usagePanel);
     panelRow(page, 'file', 'Archiviazione', 'Spazio e pulizia locale', storagePanel);
@@ -3228,7 +3237,7 @@ function adminPanel() {
     el(
       'p',
       'muted',
-      'La modifica vale per entrambi e mantiene tutte le prenotazioni. Valori interi da 1 a 20.000.',
+      'La modifica vale per entrambi e mantiene tutte le prenotazioni. Valori interi: massimo 40 per 5 ore e 240 per settimana.',
     ),
     btn(
       'Applica limiti',
@@ -3487,11 +3496,11 @@ function usagePanel() {
     el(
       'p',
       'quota-note',
-      'Chat: solo sessione. Duty: sessione e settimana. Il consumo dipende da modello, effort e token.',
+      'Chat e Duty condividono sessione e settimana tra tutti gli utenti. Duty: 1 unità per inferenza. Chat: 0,25 / 0,5 / 1 secondo modello, effort e output. Le chiamate ausiliarie contano separatamente.',
     ),
   );
   root.append(el('div','usage-section-title','Usage limit resets'));const bonus=el('p','quota-note','Reset bonus · —');bonus.id='bonusInfo';const resetCard=el('section','quota-card bonus-card');resetCard.append(bonus);root.append(resetCard);
-  root.append(el('div','usage-section-title','Credits · provider alternativi gratuiti'));const creditInfo=el('p','quota-note','—');creditInfo.id='creditInfo';root.append(creditInfo);
+  root.append(el('div','usage-section-title','Credits · provider alternativi'));const creditInfo=el('p','quota-note','—');creditInfo.id='creditInfo';root.append(creditInfo);
   let gr = quotaCard(root, 'Groq · quota API', [
       { label: 'Richieste al minuto' },
       { label: 'Token al minuto' },
@@ -3501,7 +3510,7 @@ function usagePanel() {
     info = el('p', 'quota-note'),
     status = el('p', 'quota-note'),
     probe = btn('Aggiorna quote Groq', () => probeQuota(probe, status), 'quota-action');
-  root.append(btn('OpenRouter Free',()=>altSettings('openrouter'),'quota-action'),btn('NaraRouter Free',()=>altSettings('nara'),'quota-action'));
+  root.append(btn('OpenRouter Free',()=>altSettings('openrouter'),'quota-action'),btn('NaraRouter',()=>altSettings('nara'),'quota-action'));
   root.append(
     info,
     el(
@@ -4200,7 +4209,7 @@ function calendarReminder(a) {
   let value = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//NEX//Omni 6.5//IT',
+    'PRODID:-//NEX//Omni 6.7//IT',
     'BEGIN:VEVENT',
     'UID:' + a.id + '@nex.local',
     'DTSTAMP:' + stamp(now()),
@@ -4231,19 +4240,21 @@ function paintMode(){
 }
 function modeMenu(anchor=$('workMode')){
  if(busy)return notice('Interrompi la generazione prima.');
- quickMenu(anchor,[['home','Chat',()=>changeMode('chat'),workMode()==='chat'?'Attiva · Solo sessione':'Solo sessione'],['even','Duty',()=>changeMode('duty'),workMode()==='duty'?'Attiva · Sessione e settimana':'Sessione e settimana']]);
+ quickMenu(anchor,[['home','Chat',()=>changeMode('chat'),workMode()==='chat'?'Attiva · Consumo adattivo':'Consumo adattivo · entrambe le quote'],['even','Duty',()=>changeMode('duty'),workMode()==='duty'?'Attiva · Sessione e settimana':'Sessione e settimana']]);
 }
 async function changeMode(id){try{const c=current();if(c)await updateChat(c.id,x=>{if(x.lock?.until>now())throw Error('Chat in uso sull’altro dispositivo.');return {...x,workmode:id};});prefs.workmode=id;if(id==='duty'){prefs.agent=true;prefs.rag=true;}applyPrefs();refreshShared();}catch(e){notice(e.message);}}
 function altSlot(provider){return 'nex58-key-'+provider+'-'+(user?.uid||'local');}
 function altKey(provider){if(cfg.firebase&&!user)return '';try{return sessionStorage.getItem(altSlot(provider))||localStorage.getItem(altSlot(provider))||'';}catch{return '';}}
+function clearAltCatalog(provider){catalogRequests.delete(provider);for(const k of modelMetadata.keys())if(k.startsWith(provider+':'))modelMetadata.delete(k);}
 function altSettings(provider){
  if(busy)return notice('Attendi la risposta.');if(cfg.firebase&&!user)return login();
+ const nara=provider==='nara';
  const b=modal(providers[provider]), key=field(b,'API key','',{type:'password'}),remember=check(b,'Ricorda su questo dispositivo',!!localStorage.getItem(altSlot(provider)));
- b.append(el('p','muted',provider==='nara'?'Sono utilizzabili soltanto modelli con prezzo zero verificabile. Le quote promozionali non garantiscono costo zero: non ricaricare il saldo.':'Solo varianti :free o openrouter/free. Non attivare pagamenti.'),btn('Salva e verifica',async()=>{
-  const v=key.value.trim();if(!(provider==='nara'?/^sk-nry-[\w-]{10,}$/:/^sk-or-v1-[\w-]{10,}$/).test(v)||v.length>=300)return notice('Chiave non valida.');
-  (remember.checked?localStorage:sessionStorage).setItem(altSlot(provider),v);(remember.checked?sessionStorage:localStorage).removeItem(altSlot(provider));key.value='';catalogRequests.delete(provider);
-  try{const items=await loadCatalog(provider,true);b.append(el('p','muted',items.filter(x=>x.selectable).length+' modelli gratuiti selezionabili.'));}catch(e){b.append(el('p','muted',e.message));}
- },'primary'),btn('Modelli e preferiti',()=>catalogSettings()),btn('Usa un modello gratuito',async()=>{try{let items=(await loadCatalog(provider,true)).filter(x=>x.selectable);const q=modal('Modelli gratuiti');if(!items.length)q.append(el('p','muted','Nessun modello a costo zero verificato.'));for(const m of items)q.append(btn(modelName(m.id),()=>{prefs.provider=provider;prefs.model=m.id;prefs.autoModel=false;prefs.effort='auto';prefs.mode='none';prefs.favorites=[...new Set([...favoriteIds(),provider+':'+m.id])];applyPrefs();$('modal').close();switchTab('chat');}));}catch(e){notice(e.message);}}),btn('Rimuovi chiave',()=>{localStorage.removeItem(altSlot(provider));sessionStorage.removeItem(altSlot(provider));catalogRequests.delete(provider);$('modal').close();}));
+ b.append(el('p','muted',nara?'Tutti i modelli restituiti dalla chiave. Il prezzo nominale non esclude i token inclusi nella tua quota. Il provider potrebbe addebitare il saldo fuori quota: controllalo prima di confermare.':'Solo varianti :free o openrouter/free. Non attivare pagamenti.'),btn('Salva e verifica',async()=>{
+  const v=key.value.trim();if(!(nara?/^sk-nry-[\w-]{10,}$/:/^sk-or-v1-[\w-]{10,}$/).test(v)||v.length>=300)return notice('Chiave non valida.');
+  (remember.checked?localStorage:sessionStorage).setItem(altSlot(provider),v);(remember.checked?sessionStorage:localStorage).removeItem(altSlot(provider));key.value='';clearAltCatalog(provider);
+  try{const items=await loadCatalog(provider,true);b.append(el('p','muted',nara?'Chiave verificata: '+items.length+' modelli nel catalogo, '+items.filter(x=>x.selectable).length+' compatibili con la chat.':items.filter(x=>x.selectable).length+' modelli gratuiti selezionabili.'));}catch(e){b.append(el('p','muted',e.message));}
+ },'primary'),btn(nara?'Tutti i modelli':'Modelli e preferiti',()=>catalogSettings(undefined,provider)),btn(nara?'Scegli un modello':'Usa un modello gratuito',async()=>{try{let items=await loadCatalog(provider,true);if(!nara)items=items.filter(x=>x.selectable);const q=modal(nara?'Catalogo NaraRouter':'Modelli gratuiti');if(!items.length)q.append(el('p','muted',nara?'La chiave non restituisce alcun modello.':'Nessun modello a costo zero verificato.'));for(const m of items){const label=modelName(m.id)+(nara?(m.selectable===false?' · Non chat / non disponibile':m.zeroPriceVerified?' · Prezzo zero':' · Quota account'):'');const item=btn(label,()=>{if(!setModel(provider,m))return;prefs.effort='auto';prefs.favorites=[...new Set([...favoriteIds(),provider+':'+m.id])];applyPrefs();$('modal').close();switchTab('chat');});item.disabled=m.selectable===false;q.append(item);}}catch(e){notice(e.message);}}),btn('Rimuovi chiave',()=>{localStorage.removeItem(altSlot(provider));sessionStorage.removeItem(altSlot(provider));clearAltCatalog(provider);$('modal').close();}));
 }
 function attachmentMenu(){
  const items=[['camera','Fotocamera',()=>$('cameraFile').click()],['image','Foto',()=>$('imageFile').click()],['attach','File',()=>$('file').click()]];

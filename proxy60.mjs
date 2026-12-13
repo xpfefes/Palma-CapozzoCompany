@@ -5,7 +5,7 @@ const env={APP_ORIGIN:origins,FIREBASE_WEB_API_KEY:'fake',ALLOWED_UIDS:'a',NVIDI
 globalThis.fetch=async (url,opt={})=>{
  const u=new URL(url);
  if(u.hostname==='identitytoolkit.googleapis.com')return Response.json({users:[{localId:'a'}]});
- if(u.pathname.endsWith('/models'))return Response.json({data:u.hostname==='openrouter.ai'?[{id:'test/model:free',pricing:{prompt:'0',completion:'0'}},{id:'test/paid:free',pricing:{prompt:'1',completion:'0'}},{id:'test/paid',pricing:{prompt:'1',completion:'1'}}]:u.hostname==='router.bynara.id'?[{id:'looks-free'},{id:'free-zero',pricing:{prompt:0,completion:0}},{id:'free-paid',pricing:{prompt:0,completion:1}}]:[{id:'moonshotai/kimi-k3.1-pro'}]});
+ if(u.pathname.endsWith('/models'))return Response.json({data:u.hostname==='openrouter.ai'?[{id:'test/model:free',pricing:{prompt:'0',completion:'0'}},{id:'test/paid:free',pricing:{prompt:'1',completion:'0'}},{id:'test/paid',pricing:{prompt:'1',completion:'1'}}]:u.hostname==='router.bynara.id'?[{id:'looks-free'},{id:'free-zero',pricing:{prompt:0,completion:0}},{id:'free-paid',pricing:{prompt:0,completion:1}},{id:'old',deprecated:true},{id:'embed',type:'embedding'}]:[{id:'moonshotai/kimi-k3.1-pro'}]});
  if(u.pathname.endsWith('/chat/completions')){const body=JSON.parse(opt.body);calls.push({body,host:u.hostname});if(kimi404&&body.model==='moonshotai/kimi-k3.1-pro')return Response.json({error:'not found'},{status:404});return Response.json({choices:[{message:{content:'OK'},finish_reason:'stop'}],usage:{prompt_tokens:2,completion_tokens:3}},{headers:{'x-ratelimit-remaining-requests':'80','x-ratelimit-limit-requests':'100','x-ratelimit-reset-requests':'3h','x-ratelimit-remaining-tokens':'300','x-ratelimit-limit-tokens':'600','x-ratelimit-reset-tokens':'15s'}});}
  throw Error('unhandled '+url);
 };
@@ -21,9 +21,16 @@ assert.equal((await call('/chat',{...or,model:'test/paid:free'})).status,403);
 assert.equal((await call('/chat',{...or,model:'test/model:free'})).status,200);
 assert.deepEqual(calls.find(x=>x.host==='openrouter.ai').body.provider.max_price,{prompt:0,completion:0});
 const na={provider:'nara',personalAltKey:'sk-nry-0123456789012345',workmode:'chat',messages:msg};
-r=await call('/models',na);assert.deepEqual(r.body.data.map(x=>x.id),['free-zero']);
+r=await call('/models',na);assert.deepEqual(r.body.data.map(x=>x.id),['looks-free','free-zero','free-paid','old','embed']);assert.equal(r.body.data[0].quotaConsentRequired,true);assert.equal(r.body.data[1].zeroPriceVerified,true);assert.equal(r.body.data[2].selectable,true);assert.equal(r.body.data[3].selectable,false);
 assert.equal((await call('/chat',{...na,model:'looks-free'})).status,403);
 assert.equal((await call('/chat',{...na,model:'free-zero'})).status,200);
+assert.equal((await call('/chat',{...na,model:'looks-free',naraQuotaConsent:true})).status,200);
+assert.equal((await call('/chat',{...na,model:'free-paid'})).status,403);
+assert.equal((await call('/chat',{...na,model:'free-paid',naraQuotaConsent:true})).status,200);
+assert.equal((await call('/chat',{...na,model:'not-in-catalog',naraQuotaConsent:true})).status,403);
+assert.equal((await call('/chat',{...na,model:'old',naraQuotaConsent:true})).status,403);
+assert.equal((await call('/models',{...na,personalAltKey:'bad'})).status,400);
+assert.equal((await call('/chat',{...na,personalAltKey:undefined,model:'free-paid',naraQuotaConsent:true})).status,403);
 const gr={provider:'groq',personalGroqKey:'gsk_0123456789012345',model:'test',messages:msg};
 r=await call('/chat',gr);assert.equal(r.status,200);assert.equal(r.headers.get('x-ratelimit-remaining-requests'),'80');assert.equal(r.headers.get('x-ratelimit-remaining-tokens'),'300');
 console.log('PASS: authenticated proxy, Duty-only tools, zero-cost catalog, free provider guards, Groq headers');
