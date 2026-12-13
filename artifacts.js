@@ -201,18 +201,29 @@ export async function downloadFile(spec) {
 export function previewFile(spec, node) {
   let f = spec.format;
   if (f === 'svg') {
-    const source=String(spec.content??'');
+    const source=String(spec.content??'').trim().replace(/^\uFEFF/,'');
     const parser=new DOMParser();
-    let doc=parser.parseFromString(source,'image/svg+xml');
-    if(doc.documentElement.localName==='svg'&&!doc.documentElement.namespaceURI) {
-      doc=parser.parseFromString(source.replace(/<svg(?=\s|>)/,'<svg xmlns="http://www.w3.org/2000/svg"'),'image/svg+xml');
+    if(source.length>1500000||/<!DOCTYPE|<!ENTITY/i.test(source))throw Error('SVG non valido o troppo grande. Usa il sorgente.');
+    let input=source;
+    // Normalize missing namespaces before XML parsing, including common xlink use.
+    input=input.replace(/<svg(?=\s|>)([^>]*?)(>)/i,(all,attrs,end)=>'<svg'+attrs+(/\bxmlns\s*=/.test(attrs)?'':' xmlns="http://www.w3.org/2000/svg"')+(/\bxlink:/.test(input)&&! /\bxmlns:xlink\s*=/.test(attrs)?' xmlns:xlink="http://www.w3.org/1999/xlink"':'')+end);
+    const doc=parser.parseFromString(input,'image/svg+xml'),svg=doc.documentElement;
+    if(doc.querySelector('parsererror')||svg.localName!=='svg'||svg.namespaceURI!=='http://www.w3.org/2000/svg')throw Error('SVG incompleto o XML non valido. Usa il codice sorgente o chiedi di rigenerarlo.');
+    for(const n of [...svg.querySelectorAll('*')])if(n.namespaceURI!==svg.namespaceURI||/^(script|foreignobject|iframe|object|embed|animate|animatemotion|animatetransform|set|discard|a)$/i.test(n.localName))n.remove();
+    const safeRef=v=>/^#[\w:.-]+$/.test(v)||/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(v);
+    const safeCss=v=>!/@import|expression\s*\(|-moz-binding|\\/i.test(v)&&[...v.matchAll(/url\s*\(\s*(['"]?)(.*?)\1\s*\)/gi)].every(m=>safeRef(m[2]));
+    for(const n of [svg,...svg.querySelectorAll('*')]){
+      if(n.localName==='style'&&!safeCss(n.textContent)){n.remove();continue;}
+      for(const a of [...n.attributes]){
+        if(/^on/i.test(a.localName)||(/^(?:href|src)$/i.test(a.localName)&&!safeRef(a.value))||((/url\s*\(/i.test(a.value)||a.localName==='style')&&!safeCss(a.value)))n.removeAttributeNode(a);
+      }
     }
-    const svg=doc.documentElement;
-    if(doc.querySelector('parsererror')||svg.localName!=='svg'||svg.namespaceURI!=='http://www.w3.org/2000/svg')throw Error('SVG non valido: usa il codice sorgente.');
-    for(const n of svg.querySelectorAll('script,foreignObject,iframe,object,embed,animate,animateMotion,animateTransform,set'))n.remove();
-    for(const n of [svg,...svg.querySelectorAll('*')])for(const a of [...n.attributes]){
-      if(/^on/i.test(a.name)||(/^(?:href|xlink:href|src)$/i.test(a.name)&&!/^#|^data:image\/(png|jpeg|webp|gif);base64,/i.test(a.value)))n.removeAttribute(a.name);
-    }
+    // Give Safari intrinsic dimensions even when the model emits width="100%".
+    const dimension=(v)=>{const m=String(v??'').match(/^\s*(\d+(?:\.\d+)?)(?:px)?\s*$/i);return m&&Number(m[1])>0?Number(m[1]):null;};
+    let vb=String(svg.getAttribute('viewBox')||'').trim().split(/[ ,]+/).map(Number);
+    if(vb.length!==4||!vb.every(Number.isFinite)||vb[2]<=0||vb[3]<=0){vb=[0,0,dimension(svg.getAttribute('width'))||300,dimension(svg.getAttribute('height'))||150];svg.setAttribute('viewBox',vb.join(' '));}
+    const scale=Math.min(1,1200/Math.max(vb[2],vb[3]));
+    svg.setAttribute('width',String(Math.max(1,Math.round(vb[2]*scale))));svg.setAttribute('height',String(Math.max(1,Math.round(vb[3]*scale))));
     const img=document.createElement('img');img.className='svg-static-preview';img.alt=String(spec.name||'Disegno SVG');
     img.onerror=()=>{const p=document.createElement('p');p.textContent='Immagine SVG non visualizzabile. Copia il sorgente.';img.replaceWith(p);};
     img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg));

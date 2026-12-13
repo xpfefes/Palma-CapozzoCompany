@@ -521,7 +521,7 @@ export default {
         payload.tool_choice = 'auto';
       }
       const cap = capability(provider, data.model, modelMeta);
-      const requested =
+      const requested = provider==='nara' ? 0 :
         data.quotaProbe && provider === 'groq' ? 512 : data.kind === 'compact' ? 2048 : payload.max_tokens;
       payload.max_tokens = Math.min(requested, cap.maxTokens ?? requested);
       if (provider !== 'nvidia' && Number.isSafeInteger(data.outputHint) && data.outputHint > 0)
@@ -530,6 +530,8 @@ export default {
         const estimatedInput = estimateMessages(data.messages).n;
         payload.max_tokens = Math.max(1, Math.min(payload.max_tokens, cap.contextTokens - estimatedInput - 64));
       }
+      // NaraRouter documents omission of max_tokens for automatic output sizing.
+      if(provider==='nara')delete payload.max_tokens;
       if (data.effort && data.effort !== 'auto') {
         try {
           let c = cap;
@@ -706,7 +708,7 @@ export default {
           'Access-Control-Expose-Headers': exposed,
           'X-NEX-Requested': String(requested),
           'X-NEX-Context': String(cap.contextTokens || ''),
-          'X-NEX-Max-Tokens': String(payload.max_tokens ?? payload.max_completion_tokens),
+          'X-NEX-Max-Tokens': String(payload.max_tokens ?? payload.max_completion_tokens ?? 0),
         },
       });
     } catch (e) {

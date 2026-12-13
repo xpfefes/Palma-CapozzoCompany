@@ -5,11 +5,23 @@ export const UI_PROMPT = `Use structured UI sparingly, only when it improves the
 // Match fences by line; backticks inside HTML, JSON strings or code are not closing fences.
 export function responseBlocks(value) {
   const result=[], lines=String(value??'').split(/\r?\n/);let prose=[], block=null;
-  const flush=()=>{if(prose.length){result.push({kind:'text',content:prose.join('\n')});prose=[];}};
+  const flush=()=>{if(prose.length){
+    const text=prose.join('\n');prose=[];
+    const pattern=/(?:^|\n)[ \t]*((?:<\?xml[^?]*\?>\s*)?<svg(?=[\s>])[^]*?<\/svg\s*>)(?=[ \t]*(?:\n|$))/gi;
+    let last=0;
+    for(const m of text.matchAll(pattern)){
+      const start=m.index+m[0].indexOf(m[1]);
+      if(start>last)result.push({kind:'text',content:text.slice(last,start)});
+      result.push({kind:'code',lang:'svg',content:m[1],closed:true});last=m.index+m[0].length;
+    }
+    if(last<text.length)result.push({kind:'text',content:text.slice(last)});
+  }};
   for(const line of lines){
     if(block){
       const end=line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
-      if(end&&end[1][0]===block.fence[0]&&end[1].length>=block.fence.length){result.push({kind:'code',lang:block.lang,content:block.lines.join('\n'),closed:true});block=null;}
+      if(end&&end[1][0]===block.fence[0]&&end[1].length>=block.fence.length){const content=block.lines.join('\n');
+        const svgOnly=/^\s*(?:<\?xml[^?]*\?>\s*)?<svg(?=[\s>])[^]*<\/svg\s*>\s*$/i.test(content);
+        result.push({kind:'code',lang:svgOnly&&['','xml','html','htm','svg'].includes(block.lang)?'svg':block.lang,content,closed:true});block=null;}
       else block.lines.push(line);
     }else{
       const open=line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*([\w+-]*)[ \t]*$/);

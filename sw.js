@@ -1,4 +1,4 @@
-const CACHE = 'nex-shell-omni66-nara1';
+const CACHE = 'nex-shell-omni67-svg-nara2';
 const ASSETS = [
   './',
   './index.html',

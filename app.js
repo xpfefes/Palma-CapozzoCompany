@@ -1852,7 +1852,8 @@ async function api(path, body, signal, raw = false) {
     if(meta?.zeroPriceVerified!==true){
       if(!body.personalAltKey)throw Error('Configura una chiave NaraRouter personale per usare la quota account.');
       if(signal?.aborted)throw new DOMException('Richiesta annullata','AbortError');
-      if(!confirm('NaraRouter · '+body.model+'\nUsa la quota del tuo account. Se non è disponibile, il provider potrebbe addebitare il tuo saldo. Confermi questa inferenza?'))throw new DOMException('Richiesta NaraRouter non autorizzata','AbortError');
+      if(!await authorizeNara(body.personalAltKey))throw new DOMException('Richiesta NaraRouter non autorizzata','AbortError');
+      if(signal?.aborted)throw new DOMException('Richiesta annullata','AbortError');
       body.naraQuotaConsent=true;
     }
   }
@@ -2478,7 +2479,7 @@ async function generate(regenerate = false, resume = false) {
       metricStart(bodyMessages, cap, selected, provider);
       if(fitted.omitted||fitted.trimmed){activity.push('AutoCompact finale · '+fitted.omitted+' messaggi · '+fitted.saved+' token stimati recuperati'+(fitted.trimmed?' · testo eccezionalmente lungo estratto':''));}
       Object.assign(liveMetric, {
-        requested: provider === 'nvidia' ? 65536 : 8192,
+        requested: provider === 'nara' ? 0 : provider === 'nvidia' ? 65536 : 8192,
         omitted: ctx.omitted+fitted.omitted,
         compressed: tokenApprox(ctx.summary),
         saved: Math.max(0, tokenApprox(ctx.removedChars) - tokenApprox(ctx.summary))+fitted.saved,
@@ -2496,7 +2497,7 @@ async function generate(regenerate = false, resume = false) {
           ' · ' +
           modelName(selected)+(fitted.trimmed?' · estratto del testo troppo lungo':'') ,
       );
-      const outputHint = cap.maxTokens && cap.outputDeclared ? cap.maxTokens : null;
+      const outputHint = provider==='nara' ? 0 : cap.maxTokens && cap.outputDeclared ? cap.maxTokens : null;
       const r = await api(
         '/chat',
         {
@@ -3432,7 +3433,7 @@ function paintQuota() {
 function paintContext() {
   const {rows,bar,desc}=ctxView, cs=contextState(),m=cs.m;
   const n=(v,approx=false)=>(approx?'~':'')+fmtNum(v);
-  const vals=[cs.model,cs.mode==='duty'?'Duty':'Chat',n(cs.input,!cs.inputExact),m?n(cs.out,!cs.outExact):'0 · non ancora generato',n(cs.total,!cs.exact),fmtNum(cs.local),fmtNum(cs.threshold),n(Math.max(0,cs.threshold-cs.total),!cs.exact),cs.cap?fmtNum(cs.cap):'Non dichiarato dal provider',m?.requested?fmtNum(m.requested):'Fino a '+fmtNum(prefs.provider==='nvidia'?65536:8192),m?.budget?fmtNum(m.budget):'Calcolato all’invio',m?.omitted!=null?m.omitted+' messaggi · ~'+fmtNum(m.compressed||0)+' token':'Calcolata all’invio',m?.saved!=null?'~'+fmtNum(m.saved):'Calcolati all’invio',m?.method||(cs.total>=cs.threshold?'Pronto a comprimere':'In attesa')];
+  const vals=[cs.model,cs.mode==='duty'?'Duty':'Chat',n(cs.input,!cs.inputExact),m?n(cs.out,!cs.outExact):'0 · non ancora generato',n(cs.total,!cs.exact),fmtNum(cs.local),fmtNum(cs.threshold),n(Math.max(0,cs.threshold-cs.total),!cs.exact),cs.cap?fmtNum(cs.cap):'Non dichiarato dal provider',(m?.requested===0||(!m&&prefs.provider==='nara'))?'AUTO · provider':m?.requested?fmtNum(m.requested):'Fino a '+fmtNum(prefs.provider==='nvidia'?65536:8192),m?.requested===0?'AUTO · provider':m?.budget?fmtNum(m.budget):'Calcolato all’invio',m?.omitted!=null?m.omitted+' messaggi · ~'+fmtNum(m.compressed||0)+' token':'Calcolata all’invio',m?.saved!=null?'~'+fmtNum(m.saved):'Calcolati all’invio',m?.method||(cs.total>=cs.threshold?'Pronto a comprimere':'In attesa')];
   vals.forEach((v,i)=>rows[i].textContent=v);
   quotaPaint(bar,Math.max(0,cs.threshold-cs.total),cs.threshold,cs.total>=cs.threshold?'AutoCompact al prossimo invio · nessun blocco CTX':cs.source);
   desc.textContent=`${cs.source}. La soglia è interna a Omni, non la capacità del modello. ~ = stima da testo${cs.images?' e circa 1.024 token per immagine':''}. AutoCompact riduce soltanto i dati inviati: la chat originale resta integra. Il limite reale del provider, le quote e la dimensione degli allegati rimangono validi.${m?.trimmed?' Un testo troppo grande è stato inviato come estratto: l’originale è conservato.':''}`;
@@ -4245,16 +4246,33 @@ function modeMenu(anchor=$('workMode')){
 async function changeMode(id){try{const c=current();if(c)await updateChat(c.id,x=>{if(x.lock?.until>now())throw Error('Chat in uso sull’altro dispositivo.');return {...x,workmode:id};});prefs.workmode=id;if(id==='duty'){prefs.agent=true;prefs.rag=true;}applyPrefs();refreshShared();}catch(e){notice(e.message);}}
 function altSlot(provider){return 'nex58-key-'+provider+'-'+(user?.uid||'local');}
 function altKey(provider){if(cfg.firebase&&!user)return '';try{return sessionStorage.getItem(altSlot(provider))||localStorage.getItem(altSlot(provider))||'';}catch{return '';}}
+// Consent belongs to the exact key and browser storage lifetime, not a model or request.
+async function naraConsentId(key){
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key));
+ return 'nex-nara-consent-'+(user?.uid||'local')+'-'+Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+}
+async function authorizeNara(key){
+ const id=await naraConsentId(key);
+ const storage=sessionStorage.getItem(altSlot('nara'))===key?sessionStorage:localStorage;
+ if(storage.getItem(id)==='yes')return true;
+ if(!confirm('NaraRouter · autorizzazione una tantum\nUsa la quota inclusa. Se esaurita, NaraRouter potrebbe utilizzare il saldo del tuo account. Autorizzare questa chiave su questo dispositivo? Puoi revocare il consenso in Credits.'))return false;
+ storage.setItem(id,'yes');return true;
+}
+async function revokeNara(key=altKey('nara')){
+ if(!key)return;const id=await naraConsentId(key);localStorage.removeItem(id);sessionStorage.removeItem(id);
+}
 function clearAltCatalog(provider){catalogRequests.delete(provider);for(const k of modelMetadata.keys())if(k.startsWith(provider+':'))modelMetadata.delete(k);}
 function altSettings(provider){
  if(busy)return notice('Attendi la risposta.');if(cfg.firebase&&!user)return login();
  const nara=provider==='nara';
  const b=modal(providers[provider]), key=field(b,'API key','',{type:'password'}),remember=check(b,'Ricorda su questo dispositivo',!!localStorage.getItem(altSlot(provider)));
- b.append(el('p','muted',nara?'Tutti i modelli restituiti dalla chiave. Il prezzo nominale non esclude i token inclusi nella tua quota. Il provider potrebbe addebitare il saldo fuori quota: controllalo prima di confermare.':'Solo varianti :free o openrouter/free. Non attivare pagamenti.'),btn('Salva e verifica',async()=>{
+ if(nara)b.append(btn('Revoca autorizzazione utilizzo quota',async()=>{await revokeNara();notice('Autorizzazione revocata.');}));
+ b.append(el('p','muted',nara?'Tutti i modelli restituiti dalla chiave. Il prezzo nominale non esclude i token inclusi nella tua quota. Budget output automatico. Il consenso viene richiesto una sola volta per chiave; fuori quota il provider potrebbe utilizzare il saldo. Per spesa zero, non mantenere saldo spendibile sul provider.':'Solo varianti :free o openrouter/free. Non attivare pagamenti.'),btn('Salva e verifica',async()=>{
   const v=key.value.trim();if(!(nara?/^sk-nry-[\w-]{10,}$/:/^sk-or-v1-[\w-]{10,}$/).test(v)||v.length>=300)return notice('Chiave non valida.');
+  if(nara&&altKey(provider)!==v)await revokeNara();
   (remember.checked?localStorage:sessionStorage).setItem(altSlot(provider),v);(remember.checked?sessionStorage:localStorage).removeItem(altSlot(provider));key.value='';clearAltCatalog(provider);
   try{const items=await loadCatalog(provider,true);b.append(el('p','muted',nara?'Chiave verificata: '+items.length+' modelli nel catalogo, '+items.filter(x=>x.selectable).length+' compatibili con la chat.':items.filter(x=>x.selectable).length+' modelli gratuiti selezionabili.'));}catch(e){b.append(el('p','muted',e.message));}
- },'primary'),btn(nara?'Tutti i modelli':'Modelli e preferiti',()=>catalogSettings(undefined,provider)),btn(nara?'Scegli un modello':'Usa un modello gratuito',async()=>{try{let items=await loadCatalog(provider,true);if(!nara)items=items.filter(x=>x.selectable);const q=modal(nara?'Catalogo NaraRouter':'Modelli gratuiti');if(!items.length)q.append(el('p','muted',nara?'La chiave non restituisce alcun modello.':'Nessun modello a costo zero verificato.'));for(const m of items){const label=modelName(m.id)+(nara?(m.selectable===false?' · Non chat / non disponibile':m.zeroPriceVerified?' · Prezzo zero':' · Quota account'):'');const item=btn(label,()=>{if(!setModel(provider,m))return;prefs.effort='auto';prefs.favorites=[...new Set([...favoriteIds(),provider+':'+m.id])];applyPrefs();$('modal').close();switchTab('chat');});item.disabled=m.selectable===false;q.append(item);}}catch(e){notice(e.message);}}),btn('Rimuovi chiave',()=>{localStorage.removeItem(altSlot(provider));sessionStorage.removeItem(altSlot(provider));clearAltCatalog(provider);$('modal').close();}));
+ },'primary'),btn(nara?'Tutti i modelli':'Modelli e preferiti',()=>catalogSettings(undefined,provider)),btn(nara?'Scegli un modello':'Usa un modello gratuito',async()=>{try{let items=await loadCatalog(provider,true);if(!nara)items=items.filter(x=>x.selectable);const q=modal(nara?'Catalogo NaraRouter':'Modelli gratuiti');if(!items.length)q.append(el('p','muted',nara?'La chiave non restituisce alcun modello.':'Nessun modello a costo zero verificato.'));for(const m of items){const label=modelName(m.id)+(nara?(m.selectable===false?' · Non chat / non disponibile':m.zeroPriceVerified?' · Prezzo zero':' · Quota account'):'');const item=btn(label,()=>{if(!setModel(provider,m))return;prefs.effort='auto';prefs.favorites=[...new Set([...favoriteIds(),provider+':'+m.id])];applyPrefs();$('modal').close();switchTab('chat');});item.disabled=m.selectable===false;q.append(item);}}catch(e){notice(e.message);}}),btn('Rimuovi chiave',async()=>{if(nara)await revokeNara();localStorage.removeItem(altSlot(provider));sessionStorage.removeItem(altSlot(provider));clearAltCatalog(provider);$('modal').close();}));
 }
 function attachmentMenu(){
  const items=[['camera','Fotocamera',()=>$('cameraFile').click()],['image','Foto',()=>$('imageFile').click()],['attach','File',()=>$('file').click()]];
