@@ -1,7 +1,9 @@
-import { planTurn, localAudit } from './task.js?v=58';
-import { groqSnapshot, groqField, groqLocalEstimate } from './quota.js?v=58';
-import { icon, iconize, iconButton, replaceExact, copySource } from './omni-shell.js?v=58';
-import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE } from './model-caps.js?v=58';
+import { upsertCommitted, mergeSnapshots } from './sync-state.js?v=61';
+import { THEMES, themeIds } from './themes.js?v=61';
+import { planTurn, localAudit } from './task.js?v=61';
+import { groqSnapshot, groqField, groqLocalEstimate } from './quota.js?v=61';
+import { icon, iconize, iconButton, replaceExact, copySource } from './omni-shell.js?v=61';
+import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE } from './model-caps.js?v=61';
 import {
   MODELS,
   VISION_MODELS,
@@ -12,10 +14,10 @@ import {
   parseCalls,
   parseCalculations,
   ARTIFACT_INSTRUCTIONS,
-} from './agent.js?v=58';
-import { calculate } from './agent.js?v=58';
-import { CORE_PROMPT, UI_PROMPT, compactHistory, parseUI, mountUI, responseBlocks, uiText } from './intelligence.js?v=58';
-import { artifactSpec, downloadFile, previewFile } from './artifacts.js?v=58';
+} from './agent.js?v=61';
+import { calculate } from './agent.js?v=61';
+import { CORE_PROMPT, UI_PROMPT, compactHistory, parseUI, mountUI, responseBlocks, uiText } from './intelligence.js?v=61';
+import { artifactSpec, downloadFile, previewFile } from './artifacts.js?v=61';
 const $ = (id) => document.getElementById(id),
   cfg = window.NEX_CONFIG || {},
   uuid = () => crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`,
@@ -87,6 +89,7 @@ let prefs = { ...defaults, ...load('nex-prefs', {}) },
   unsub = [],
   streamText = '',
   streamChat = null;
+const confirmedChats = new Map();
 let modelMetadata = new Map(),
   catalogRequests = new Map();
 let catalogCache = null,
@@ -168,7 +171,7 @@ function drawMetrics() {
       ? 'Groq · Quote'
       : !w || (serverClock() >= w.nextAt && w.nextAt != null) || serverClock() - shared.serverAt > 60000
         ? 'Quote'
-        : `Session ${Math.max(0,Math.floor(100*(1-w.used/w.limit)))}%`;
+        : `Session ${Math.max(0,Math.floor(1000*(1-w.used/w.limit)+1e-8)/10)}%`;
   rate.title = 'Utilizzo e quote';
   rate.classList.toggle('near-limit', !!w && w.used >= w.limit * 0.8);
   let speed = $('speedMetric'),
@@ -227,7 +230,9 @@ function notice(s = '') {
 }
 function modal(title) {
   $('modal').classList.toggle('studio', title === 'Canvas Studio');
-  $('modal').classList.remove('attachment-sheet','usage-screen');
+  $('modal').classList.toggle('settings-page', /^(Aspetto|Profili e impostazioni|Modelli e intelligenza|Esperienza Omni|Archiviazione|Sicurezza|Attività|Memoria|Knowledge|Usage|Connettori)/i.test(title));
+  closeQuickMenu();
+  $('modal').classList.remove('attachment-sheet','usage-screen','retry-modal');
   $('modal').scrollTop = 0;
   $('modalBody').scrollTop = 0;
   $('modalTitle').textContent = title;
@@ -250,9 +255,9 @@ function check(parent, title, value) {
     i = el('input');
   i.type = 'checkbox';
   i.checked = value;
-  l.style.display = 'flex';
-  i.style.width = 'auto';
-  l.append(i, document.createTextNode(title));
+  l.className = 'switch-row';
+  i.setAttribute('role','switch');
+  l.append(el('span','switch-label',title),i,el('span','switch-track'));
   parent.append(l);
   return i;
 }
@@ -268,7 +273,7 @@ function applyPrefs() {
     'light',
     prefs.theme === 'light' || (prefs.theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches),
   );
-  document.documentElement.dataset.layout = ['aurora', 'clean', 'compact','claude','gemini','legacy'].includes(prefs.layout)
+  document.documentElement.dataset.layout = themeIds.includes(prefs.layout)
     ? prefs.layout
     : 'aurora';
   $('topModel').textContent =
@@ -358,7 +363,7 @@ function renderChats() {
       }
       r.append(
         title,
-        iconButton('more', 'Opzioni chat', () => chatOptions(c)),
+        iconButton('more', 'Opzioni chat', (e) => chatOptions(c,e.currentTarget)),
       );
       list.append(r);
     }
@@ -567,7 +572,7 @@ function renderThread(scroll = false) {
     }
     d.append(meta);
     let body = el('div', 'bodytext');
-    renderBody(body, m.text, m.id);
+    try { renderBody(body, String(m.text ?? ""), m.id); } catch { body.replaceChildren(el("div", "stream-text", String(m.text ?? ""))); }
     d.append(body);
     if (m.checks?.length) d.append(el('small', 'muted', 'Self Check · ' + m.checks.join(' · ')));
     if (m.fallback || m.continuations)
@@ -638,9 +643,9 @@ function renderThread(scroll = false) {
     if (m.role === 'assistant')
       tools.append(
         iconButton('volume', 'Leggi', (e) => speakMessage(m, e.currentTarget)),
-        btn('Rigenera', () => {
+        btn('Rigenera', (event) => {
           if (c.messages.at(-1)?.id !== m.id) return notice('Puoi rigenerare solo l’ultima risposta.');
-          retryMenu(m);
+          retryMenu(m,event.currentTarget);
         }),
       );
     tools.append(iconButton('share', 'Condividi testo', () => shareText(m.text)),iconButton('book','Salva in Note',()=>saveNote({name:'Nota',format:'txt',content:m.text})));
@@ -648,6 +653,7 @@ function renderThread(scroll = false) {
       let map = { Copia: 'copy', Elimina: 'trash', Leggi: 'volume', Rigenera: 'retry', Continua: 'arrow' };
       let label = b.textContent;
       if (map[label]) iconize(b, map[label], label);
+      if(label==='Rigenera') b.dataset.retryId=m.id;
     }
     if (m.role === 'user') tools.append(iconButton('edit', 'Modifica messaggio', () => editMessage(c, m)));
     if (!c.temporary) tools.append(iconButton(c.workmode==='duty'?'home':'even','Apri ramo in '+(c.workmode==='duty'?'Chat':'Duty'),safe(()=>branch(c,m,null,c.workmode==='duty'?'chat':'duty'))));
@@ -724,14 +730,39 @@ async function updateChat(id, fn) {
   }
   if (cloud) {
     if (!user) throw Error('Accedi prima.');
-    await cloud.runTransaction(cloud.db, async (tx) => {
+    const session = user;
+    const committed = await cloud.runTransaction(cloud.db, async (tx) => {
       let ref = cloud.doc(cloud.chats, id),
         snap = await tx.get(ref);
       if (!snap.exists()) throw Error('Chat eliminata o non disponibile.');
-      let next = fn(snap.data());
-      next.updated = now();
+      const previous = snap.data();
+      const priorUpdated = Number(previous.updated)||0;
+      let next = fn(previous);
+      next.updated = Math.max(now(), priorUpdated+1);
       tx.set(ref, assertSize(next));
+      return next;
     });
+    if (user !== session) return;
+    const existing = chats.find(c=>c.id===id);
+    if (!existing || Number(existing.updated||0)<Number(committed.updated||0)) {
+      const marker = {chat:committed,at:now()};
+      confirmedChats.set(id, marker);
+      chats = upsertCommitted(chats, committed);
+      // Resolve a missing/out-of-order snapshot against the server after the grace period.
+      setTimeout(async()=>{
+        if(user!==session || confirmedChats.get(id)!==marker) return;
+        try {
+          const remote=await cloud.getDocFromServer(cloud.doc(cloud.chats,id));
+          if(user!==session || confirmedChats.get(id)!==marker) return;
+          confirmedChats.delete(id);
+          if(remote.exists()) chats=upsertCommitted(chats,remote.data());
+          else {chats=chats.filter(c=>c.id!==id);if(active===id)active=null;}
+          renderChats(); if(!busy)renderThread();
+        } catch { /* keep acknowledged local data until a new snapshot arrives */ }
+      },15000);
+    }
+    renderChats();
+    if (!busy || !streamNode?.isConnected) renderThread();
   } else {
     let c = chats.find((x) => x.id === id);
     if (!c) throw Error('Chat non trovata');
@@ -764,55 +795,12 @@ async function deleteChat(id) {
     chats = chats.filter((x) => x.id !== id);
     localPersist();
   }
+  confirmedChats.delete(id);
+  chats=chats.filter(c=>c.id!==id);
   if (active === id) selectChat(null);
 }
-function chatOptions(c) {
-  let b = modal(c.title),
-    name = field(b, 'Nome conversazione', c.title);
-  b.append(
-    btn(
-      c.archived ? 'Ripristina dalla sezione Archivio' : 'Archivia conversazione',
-      safe(async () => {
-        if (busy) return;
-        await updateChat(c.id, (x) => ({ ...x, archived: !x.archived }));
-        $('modal').close();
-        renderChats();
-      }),
-    ),
-    btn(
-      c.pinned ? 'Rimuovi dai fissati' : 'Fissa conversazione',
-      safe(async () => {
-        if (busy) return notice('Attendi la risposta.');
-        await updateChat(c.id, (x) => ({ ...x, pinned: !x.pinned }));
-        $('modal').close();
-        renderChats();
-      }),
-    ),
-    btn(
-      'Salva nome',
-      async () => {
-        try {
-          ensureNoKey(name.value);
-        } catch (e) {
-          b.append(el('p', 'danger', e.message));
-          return;
-        }
-        await updateChat(c.id, (x) => ({ ...x, title: name.value.trim() || 'Nuova chat' }));
-        $('modal').close();
-      },
-      'primary',
-    ),
-    btn(
-      'Elimina chat',
-      async () => {
-        if (confirm('Eliminare questa chat per tutti?')) {
-          await deleteChat(c.id);
-          $('modal').close();
-        }
-      },
-      'danger',
-    ),
-  );
+function chatOptions(c,anchor){
+ quickMenu(anchor,[['edit','Rinomina',()=>{const b=modal('Rinomina chat'),name=field(b,'Nome conversazione',c.title);b.append(btn('Salva',safe(async()=>{ensureNoKey(name.value);await updateChat(c.id,x=>({...x,title:name.value.trim()||'Nuova chat'}));$('modal').close();renderChats();}),'primary'));}],['pin',c.pinned?'Rimuovi dai fissati':'Fissa',safe(async()=>{await updateChat(c.id,x=>({...x,pinned:!x.pinned}));renderChats();})],['archive',c.archived?'Ripristina':'Archivia',safe(async()=>{await updateChat(c.id,x=>({...x,archived:!x.archived}));renderChats();})],['trash','Elimina',safe(async()=>{if(confirm('Eliminare questa chat per tutti?'))await deleteChat(c.id);renderChats();})]]);
 }
 async function deleteAll() {
   if (busy) return notice('Interrompi la generazione prima.');
@@ -831,7 +819,10 @@ async function deleteAll() {
       chats = [];
       localPersist();
     }
+    confirmedChats.clear();
+    chats=[];
     selectChat(null);
+    renderChats();
     notice('Chat eliminate. La knowledge base e la memoria non sono state cancellate.');
   } catch (e) {
     notice(e.message);
@@ -868,6 +859,7 @@ async function initCloud() {
       temporary = null;
       if (user && user.uid !== u?.uid) {sessionStorage.removeItem(groqSlot());for(const p of ['openrouter','nara'])sessionStorage.removeItem(altSlot(p));}
       user = u;
+      confirmedChats.clear();
       bindLegacyKey();
       modelMetadata.clear();
       catalogRequests.clear();
@@ -909,8 +901,8 @@ async function initCloud() {
         c.onSnapshot(
           cloud.chats,
           (s) => {
-            chats = s.docs.map((x) => x.data());
-            if (active && !current()) active = null;
+            chats = mergeSnapshots(s.docs.map((x) => x.data()), confirmedChats, now(), s.metadata.fromCache);
+            if (active && !current() && !busy && !s.metadata.fromCache) active = null;
             renderChats();
             if (!busy || !streamNode?.isConnected) renderThread();
             $('status').textContent = s.metadata.fromCache ? 'Cache condivisa' : 'Condiviso';
@@ -981,12 +973,7 @@ function profile() {
       ],
     }),
     layout = field(b, 'Stile interfaccia', prefs.layout, {
-      options: [
-        ['aurora', 'Aurora · Glass'],
-        ['clean', 'Minimal'],
-        ['compact', 'Compatto'],
-        ['claude','Claude · Serif'],['gemini','Gemini · Soft'],['legacy','ChatGPT · Legacy'],
-      ],
+      options: THEMES.map(t=>[t[0],t[1]]),
     }),
     adaptive = check(b, 'Interfacce adattive nelle risposte', prefs.adaptive),
     compact = check(b, 'AutoCompact · contesto automatico', prefs.compact),
@@ -1101,7 +1088,7 @@ function placeIntelligence() {
     gap = 8;
   let below = top + h - r.bottom - gap - pad,
     above = r.top - top - gap - pad;
-  let preferAbove = a.id === 'effortBtn',
+  let preferAbove = a.id !== 'modelBtn',
     useAbove = preferAbove
       ? above >= Math.min(d.scrollHeight, 320) || above >= below
       : below < Math.min(d.scrollHeight, 320) && above > below;
@@ -1165,7 +1152,8 @@ function setModel(provider, x) {
   applyPrefs();
   return true;
 }
-function models(event, onPick) {
+function models(event, onPick, initial) {
+  closeQuickMenu();
   if (busy) return notice('Attendi il termine della generazione.');
   let d = $('intelligenceMenu'),
     body = $('intelligenceContent');
@@ -1231,7 +1219,7 @@ function models(event, onPick) {
   }
   async function favorites() {
     page = 'favorites';
-    intelligencePage = 'quick';
+    intelligencePage = 'favorites';
     body.replaceChildren();
     body.append(row('Modelli', quick, { mark: '‹' }), el('div', 'intelligence-divider'));
     if (prefs.showAutoModel !== false)
@@ -1250,7 +1238,7 @@ function models(event, onPick) {
     let n = ++seq,
       ids = favoriteIds(),
       ps = [...new Set(ids.map((x) => x.split(':')[0]).filter((p) => providers[p]))];
-    let results = await Promise.allSettled(ps.map(async (p) => [p, await loadCatalog(p, false)]));
+    let results = await Promise.allSettled(ps.map(async (p) => [p, await loadCatalog(p, true)]));
     if (n !== seq || !d.open || page !== 'favorites' || !list.isConnected) return;
     let map = new Map(
       results
@@ -1282,7 +1270,7 @@ function models(event, onPick) {
   }
   quick();
   d.showModal();
-  if (intelligenceAnchor.id === 'modelBtn') favorites();
+  if (initial === 'favorites' || (!initial && intelligenceAnchor.id === 'modelBtn')) favorites();
   placeIntelligence();
   requestAnimationFrame(placeIntelligence);
 }
@@ -1338,7 +1326,8 @@ function catalogSettings(onPick) {
     provider = field(catalog, 'Provider', prefs.provider, { options: Object.entries(providers) }),
     search = el('input');
   search.type = 'search';
-  search.placeholder = 'Cerca tutti i modelli';
+  search.placeholder = 'Cerca Mistral, Gemma, Kimi…';
+  let showOther = check(catalog, 'Mostra anche modelli non disponibili o non chat', false);
   let status = el('p', 'muted', ''),
     results = el('div', 'catalog-full');
   catalog.append(
@@ -1348,13 +1337,17 @@ function catalogSettings(onPick) {
     el('small', 'muted', '¹ Profilo ereditato da Omni-5. Verifica il supporto con il provider.'),
     results,
   );
+  const official=el('a','sourceLink','Catalogo NVIDIA ufficiale');official.href='https://build.nvidia.com/models';official.target='_blank';official.rel='noopener noreferrer';catalog.append(official,el('small','muted','La lista selezionabile dipende dalla risposta della tua chiave API; non tutti i modelli documentati hanno un endpoint chat attivo.'));
   b.append(catalog);
   let rows = [],
     seq = 0;
   function draw() {
     results.replaceChildren();
-    let data = rows.filter((x) => x.id.toLowerCase().includes(search.value.trim().toLowerCase()));
-    status.textContent = `${data.length} / ${rows.length} modelli · ${favoriteIds().length} preferiti`;
+    const normalize = v=>String(v||'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+    const term=normalize(search.value);
+    let data = rows.filter(x=>(showOther.checked||x.selectable!==false) && (!term || normalize(x.id).includes(term) || normalize(x.name).includes(term)));
+    if(!data.length) results.append(el('p','muted','Nessun modello corrispondente nel catalogo restituito dalla tua chiave. Aggiorna il catalogo o cambia provider.'));
+    status.textContent = `${data.length} visibili · ${rows.filter(x=>x.selectable!==false).length} selezionabili · ${rows.length} totali API`;
     for (let x of data) {
       let p = provider.value,
         k = p + ':' + x.id,
@@ -1372,7 +1365,7 @@ function catalogSettings(onPick) {
           x.selectable === false
             ? x.paid
               ? 'A pagamento · bloccato'
-              : 'Non selezionabile'
+              : x.unavailable ? 'Non raggiungibile · riprova più tardi' : 'Non selezionabile'
             : (caps.vision ? (caps.visionDeclared ? 'Vision · ' : 'Vision¹ · ') : '') +
                 (levels.join(' · ') || 'Effort non verificato') +
                 (caps.source?.startsWith('profilo') ? '¹' : ''),
@@ -1432,6 +1425,7 @@ function catalogSettings(onPick) {
       if (n === seq && results.isConnected) status.textContent = e.message;
     }
   }
+  showOther.onchange=draw;
   provider.onchange = () => {
     search.value = '';
     refresh();
@@ -1461,7 +1455,7 @@ function catalogSettings(onPick) {
   refresh();
 }
 function experienceSettings() {
-  let b = modal('Esperienza Omni-5.8'),
+  let b = modal('Esperienza Omni-6.1'),
     c = el('div', 'omni5-section');
   b.append(c);
   for (let [k, label, sub] of [
@@ -1871,7 +1865,7 @@ async function api(path, body, signal, raw = false) {
         ? 'Quota NEX esaurita · ' + (info.blocked.filter(w=>w.key!=='minute').map(w=>w.label).join(' e ') || 'Attesa temporanea del provider')
         : r.status === 429
           ? 'Limite ' + body.provider + ' raggiunto'
-          : r.status + ' — ' + String(info.error || 'Errore di rete').slice(0, 200);
+          : r.status === 404 && body.provider === 'nvidia' && ['/chat','/plan'].includes(path) ? 'Modello NVIDIA non disponibile: '+body.model+'. Scegli AUTO o un altro modello.' : r.status + ' — ' + String(info.error || 'Errore di rete').slice(0, 200);
     throw Object.assign(Error(message), {
       code: info.code,
       status: r.status,
@@ -2543,6 +2537,7 @@ async function generate(regenerate = false, resume = false) {
           break;
         }
         if (aborter.signal.aborted || e.code === 'NEX_LEDGER') throw e;
+        if(e.status===404&&provider==='nvidia'){catalogRequests.delete('nvidia');modelMetadata.delete('nvidia:'+selected);catalogCache=null;catalogAt=0;if(!usingAuto)throw e;}
         if (provider === 'nvidia' && (e.code === 'NEX_LIMIT' || e.status === 429)) {
           const idGroq = await allowFallback(hasImage);
           if (!idGroq) throw e;
@@ -2747,32 +2742,15 @@ function shareText(text) {
   if (navigator.share) navigator.share({ text }).catch(() => {});
   else navigator.clipboard.writeText(text).then(() => notice('Testo copiato.'));
 }
-function retryMenu(m) {
-  if (busy) return;
-  let b = modal('Riprova'),
-    p = el('p', 'muted', 'La risposta originale resta finché la nuova generazione non riesce.');
-  b.append(p);
-  let current = el('p', '', 'Modello: ' + $('topModel').textContent + ' · ' + $('effortBtn').textContent);
-  b.append(
-    current,
-    btn('Cambia modello', () => {
-      $('modal').close();
-      models({ currentTarget: $('modelBtn') }, () => retryMenu(m));
-    }),
-    btn('Cambia effort', () => {
-      $('modal').close();
-      models({ currentTarget: $('effortBtn') }, () => retryMenu(m));
-    }),
-    btn(
-      'Rigenera',
-      () => {
-        $('modal').close();
-        generate(m.id);
-      },
-      'primary',
-    ),
-  );
-  $('modal').classList.add('retry-modal');
+// Small nonmodal action menus, anchored to their triggering control.
+let quickAnchor=null;
+function closeQuickMenu(){const q=$('quickMenu');if(q){q.hidden=true;q.replaceChildren();}quickAnchor?.setAttribute('aria-expanded','false');quickAnchor=null;}
+function placeQuickMenu(){const q=$('quickMenu');if(!q||q.hidden||!quickAnchor?.isConnected){closeQuickMenu();return;}const r=quickAnchor.getBoundingClientRect(),v=window.visualViewport,x=v?.offsetLeft||0,y=v?.offsetTop||0,w=v?.width||innerWidth,h=v?.height||innerHeight;const pad=12,gap=8; q.style.width=Math.min(300,w-2*pad)+'px';q.style.maxHeight=Math.max(80,h-2*pad)+'px';const above=r.top-y-pad-gap,below=y+h-r.bottom-pad-gap;const up=above>=q.offsetHeight||above>below;q.style.maxHeight=Math.max(80,Math.min(h-2*pad,up?above:below))+'px';q.style.left=Math.max(x+pad,Math.min(r.left,x+w-pad-q.offsetWidth))+'px';q.style.top=Math.max(y+pad,Math.min(up?r.top-gap-q.offsetHeight:r.bottom+gap,y+h-pad-q.offsetHeight))+'px';}
+function quickMenu(anchor,items){if(busy)return;const q=$('quickMenu');if(!q.hidden&&quickAnchor===anchor){closeQuickMenu();return;}closeQuickMenu();quickAnchor=anchor||$('modelBtn');quickAnchor.setAttribute('aria-expanded','true');for(const [glyph,label,fn,sub] of items){const b=btn('',()=>{closeQuickMenu();fn();},'quick-row');b.append(icon(glyph));const t=el('span','quick-text',label);if(sub)t.append(el('small','',sub));b.append(t);q.append(b);}q.hidden=false;placeQuickMenu();}
+function retryMenu(m,anchor=$('modelBtn')){
+ if(busy)return;
+ if(!anchor.isConnected)anchor=[...document.querySelectorAll('[data-retry-id]')].find(x=>x.dataset.retryId===m.id)||$('modelBtn');
+ quickMenu(anchor,[['retry','Rigenera',()=>generate(m.id),modelLabel()+' · '+LABELS[prefs.effort]],['settings','Cambia modello',()=>models({currentTarget:anchor},()=>retryMenu(m,anchor),'favorites')],['even','Cambia effort',()=>models({currentTarget:anchor},()=>retryMenu(m,anchor),'quick')]]);
 }
 function groqSettings() {
   if (busy) return notice('Attendi la risposta prima di cambiare credenziale.');
@@ -2843,6 +2821,7 @@ function panelRow(target, glyph, label, sub, fn) {
   return row;
 }
 function switchTab(tab) {
+  closeQuickMenu();
   activeTab = tab;
   let ws = $('workspace');
   if (!ws) return;
@@ -2944,9 +2923,10 @@ function renderWorkspace() {
       );
     if (!list.length) page.append(el('p', 'muted', 'Salva un file dalla chat per ritrovarlo qui.'));
   } else {
-    panelRow(page, 'even', 'Profili e aspetto', 'Aurora, Minimal, Compatto', profile);
+    panelRow(page,'even','Aspetto','21 stili · anteprima immediata',appearancePanel);
+    panelRow(page, 'settings', 'Profili e istruzioni', 'Identità e preferenze', profile);
     panelRow(page, 'settings', 'Modelli e intelligenza', 'Vetrina, livelli e Force', () => catalogSettings());
-    panelRow(page, 'even', 'Esperienza Omni-5.8', 'Animazioni, Self Check, Task Engine', experienceSettings);
+    panelRow(page, 'even', 'Esperienza Omni-6.1', 'Animazioni, Self Check, Task Engine', experienceSettings);
     panelRow(page, 'chart', 'Usage e quote', 'Modelli, token, richieste e profili', usagePanel);
     panelRow(page, 'file', 'Archiviazione', 'Spazio e pulizia locale', storagePanel);
     panelRow(page, 'shield', 'Sicurezza e log', 'Accessi e richieste di questo dispositivo', securityPanel);
@@ -3305,7 +3285,7 @@ function quotaCard(parent, title, items) {
 function quotaPaint(item, left, total, detail) {
   let valid = Number.isFinite(left) && Number.isFinite(total) && total > 0,
     p = valid ? Math.max(0, Math.min(100, (left / total) * 100)) : null;
-  item.nodes.v.textContent = valid ? `${Math.floor(p)}% rimanente` : '—';
+  item.nodes.v.textContent = valid ? `${item.percentOnly ? Math.floor(p*10+1e-8)/10 : Math.floor(p)}% rimanente` : '—';
   item.nodes.fill.style.width = (p ?? 0) + '%';
   item.nodes.fill.parentNode.setAttribute(
     'aria-label',
@@ -3347,7 +3327,7 @@ function paintQuota() {
             ? 'Aggiornamento…'
             : !reset
               ? 'Disponibile · nessun consumo'
-              : (block ? 'Blocco · riprova tra ' : 'Reset progressivo tra ') + countdown(reset - clock),
+              : (block ? 'Blocco · riprova tra ' : 'Prossimo ripristino tra ') + countdown(reset - clock) + (w.pending ? ' · generazioni in corso' : '') + (w.estimated ? ' · consumo in parte stimato' : ''),
       );
     });
     if (
@@ -4245,16 +4225,11 @@ function paintMode(){
  const b=$('workMode'); if(b){b.textContent=d?'Duty':'Chat';b.setAttribute('aria-label','Modalità '+b.textContent);}
  for(const id of ['agentBtn','ragBtn'])if($(id))$(id).hidden=!d;
 }
-function modeMenu(){
+function modeMenu(anchor=$('workMode')){
  if(busy)return notice('Interrompi la generazione prima.');
- const b=modal('Modalità');
- for(const [id,title,sub] of [['chat','Chat','Conversazione, allegati e modelli · solo sessione'],['duty','Duty','Strumenti e file · sessione e settimana']]){
-  panelRow(b,id==='chat'?'home':'even',title,sub+(workMode()===id?' · Attiva':''),safe(async()=>{
-    const c=current(); if(c)await updateChat(c.id,x=>{if(x.lock?.until>now())throw Error('Chat in uso sull’altro dispositivo.');return {...x,workmode:id};});
-    prefs.workmode=id; if(id==='duty'){prefs.agent=true;prefs.rag=true;}applyPrefs();$('modal').close();refreshShared();
-  }));
- }
+ quickMenu(anchor,[['home','Chat',()=>changeMode('chat'),workMode()==='chat'?'Attiva · Solo sessione':'Solo sessione'],['even','Duty',()=>changeMode('duty'),workMode()==='duty'?'Attiva · Sessione e settimana':'Sessione e settimana']]);
 }
+async function changeMode(id){try{const c=current();if(c)await updateChat(c.id,x=>{if(x.lock?.until>now())throw Error('Chat in uso sull’altro dispositivo.');return {...x,workmode:id};});prefs.workmode=id;if(id==='duty'){prefs.agent=true;prefs.rag=true;}applyPrefs();refreshShared();}catch(e){notice(e.message);}}
 function altSlot(provider){return 'nex58-key-'+provider+'-'+(user?.uid||'local');}
 function altKey(provider){if(cfg.firebase&&!user)return '';try{return sessionStorage.getItem(altSlot(provider))||localStorage.getItem(altSlot(provider))||'';}catch{return '';}}
 function altSettings(provider){
@@ -4267,12 +4242,14 @@ function altSettings(provider){
  },'primary'),btn('Modelli e preferiti',()=>catalogSettings()),btn('Usa un modello gratuito',async()=>{try{let items=(await loadCatalog(provider,true)).filter(x=>x.selectable);const q=modal('Modelli gratuiti');if(!items.length)q.append(el('p','muted','Nessun modello a costo zero verificato.'));for(const m of items)q.append(btn(modelName(m.id),()=>{prefs.provider=provider;prefs.model=m.id;prefs.autoModel=false;prefs.effort='auto';prefs.mode='none';prefs.favorites=[...new Set([...favoriteIds(),provider+':'+m.id])];applyPrefs();$('modal').close();switchTab('chat');}));}catch(e){notice(e.message);}}),btn('Rimuovi chiave',()=>{localStorage.removeItem(altSlot(provider));sessionStorage.removeItem(altSlot(provider));catalogRequests.delete(provider);$('modal').close();}));
 }
 function attachmentMenu(){
- if(busy)return;const b=modal('Allega');
- panelRow(b,'camera','Fotocamera','',()=>{$('modal').close();$('cameraFile').click();});
- panelRow(b,'image','Foto','',()=>{$('modal').close();$('imageFile').click();});
- panelRow(b,'attach','File','',()=>{$('modal').close();$('file').click();});
- if(workMode()==='duty')panelRow(b,'connect','Strumenti e connettori','',()=>{$('modal').close();switchTab('connectors');});
- b.closest('dialog').classList.add('attachment-sheet');
+ const items=[['camera','Fotocamera',()=>$('cameraFile').click()],['image','Foto',()=>$('imageFile').click()],['attach','File',()=>$('file').click()]];
+ if(workMode()==='duty')items.push(['connect','Connettori',()=>switchTab('connectors')]);
+ quickMenu($('attach'),items);
+}
+function appearancePanel(){
+ const b=modal('Aspetto'), grid=el('div','theme-gallery');
+ const draw=()=>{grid.replaceChildren();for(const t of THEMES){const [id,label,desc,bg,panel,bubble]=t;const tile=btn('',()=>{prefs.layout=id;applyPrefs();draw();},'theme-choice');tile.setAttribute('aria-pressed',String(prefs.layout===id));const sample=el('div','theme-sample');sample.style.setProperty('--sample-bg',bg||({aurora:'#181a2e',clean:'#151515',compact:'#1c2026',claude:'#302823',gemini:'#1b2840',legacy:'#212121'}[id]));sample.style.setProperty('--sample-panel',panel||'#343842');sample.style.setProperty('--sample-bubble',bubble||'#484b56');sample.append(el('i'),el('i'),el('i'));const line=el('span','theme-name',label);if(prefs.layout===id)line.append(icon('check'));tile.append(sample,line,el('small','',desc));grid.append(tile);}};
+ const modes=el('div','theme-modes');for(const [id,label] of [['system','Sistema'],['dark','Scuro'],['light','Chiaro']]){const k=btn(label,()=>{prefs.theme=id;applyPrefs();for(const n of modes.children)n.setAttribute('aria-pressed',String(n===k));});k.setAttribute('aria-pressed',String(prefs.theme===id));modes.append(k);} b.append(modes,grid);draw();
 }
 async function saveNote(spec){
  const value=typeof spec.content==='string'?spec.content:spec.paragraphs?.join('\n\n')||JSON.stringify(spec.rows||spec.content||spec,null,2);try{ensureNoKey(value);}catch(e){return notice(e.message);}
@@ -4288,6 +4265,10 @@ function initShell() {
   $('sideSettings').onclick=()=>{sidebar(false);switchTab('settings');};
   $('sideUsage').onclick=()=>{sidebar(false);usagePanel();};
   $('sideMode').onclick=()=>{sidebar(false);modeMenu();};
+  $('sideAppearance').onclick=()=>{sidebar(false);appearancePanel();};
+  document.addEventListener('pointerdown',e=>{if(quickAnchor&&!$('quickMenu').contains(e.target)&&!quickAnchor.contains(e.target))closeQuickMenu();},true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeQuickMenu();});
+  window.addEventListener('resize',placeQuickMenu);window.visualViewport?.addEventListener('resize',placeQuickMenu);window.visualViewport?.addEventListener('scroll',placeQuickMenu);$('thread').addEventListener('scroll',closeQuickMenu,{passive:true});$('chats').addEventListener('scroll',closeQuickMenu,{passive:true});
   for (let [id, glyph, label] of [
     ['chat', 'home', 'Chat'],
     ['even', 'even', 'Even'],
@@ -4307,7 +4288,7 @@ function initShell() {
     ['toolsBtn', 'book'],
     ['deleteAll', 'trash'],
     ['newChat', 'plus'],
-    ['archiveBtn', 'archive'],['sideConnect','connect'],['sideSettings','settings'],['sideUsage','chart'],['sideMode','even'],
+    ['archiveBtn', 'archive'],['sideAppearance','even'],['sideConnect','connect'],['sideSettings','settings'],['sideUsage','chart'],['sideMode','even'],
   ])
     $(id).prepend(icon(glyph));
   $('archiveBtn').onclick = () => {
@@ -4397,6 +4378,7 @@ $('ragBtn').onclick = () => {
   applyPrefs();
 };
 $('attach').onclick = () => attachmentMenu();
+$('attach').setAttribute('aria-haspopup','true');
 $('file').onchange = async () => {
   if (busy) return notice('Attendi la fine della risposta.');
   let files = Array.from($('file').files).slice(0, 3 - attachments.length);

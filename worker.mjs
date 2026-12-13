@@ -236,19 +236,28 @@ const split = (s) =>
     .map((x) => x.trim())
     .filter(Boolean);
 let nvidiaCatalogCache = null;
+const unavailableNvidia = new Map();
+async function unavailableKey(key,id){return (await fingerprint('nvidia:'+key))+':'+id;}
+async function temporarilyUnavailable(key,id,env){const k=await unavailableKey(key,id),until=unavailableNvidia.get(k)||0;if(until>Date.now())return true;unavailableNvidia.delete(k);try{const r=await ledger(env,'modelStatus',{credential:await fingerprint('nvidia:'+key)});return (r.unavailable||[]).includes(id);}catch{return false;}}
+async function markUnavailable(key,id,env){if(unavailableNvidia.size>=256)unavailableNvidia.delete(unavailableNvidia.keys().next().value);unavailableNvidia.set(await unavailableKey(key,id),Date.now()+10*60*1000);try{await ledger(env,'modelUnavailable',{credential:await fingerprint('nvidia:'+key),model:id});}catch{}}
+
 async function nvidiaCatalog(key, endpoint, refresh = false) {
   if (!refresh && nvidiaCatalogCache?.key === key && Date.now() - nvidiaCatalogCache.at < 300000)
     return nvidiaCatalogCache.data;
-  let r = await fetch(endpoint + '/models', {
-    headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' },
-    redirect: 'error',
-    signal: AbortSignal.timeout(12000),
-  });
-  if (!r.ok) throw Error('catalog:' + r.status);
-  let j = await r.json();
-  if (!Array.isArray(j.data)) throw Error('catalog:invalid');
-  let seen = new Set(),
-    data = j.data.filter((x) => validId(x?.id) && !retired(x) && !seen.has(x.id) && seen.add(x.id));
+  let seen = new Set(), data = [], after = null;
+  for (let page=0;page<20;page++) {
+    const address = new URL(endpoint+'/models');
+    if(after) address.searchParams.set('after',after);
+    const r=await fetch(address.toString(), {headers:{Authorization:'Bearer '+key,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(12000)});
+    if(!r.ok) throw Error('catalog:'+r.status);
+    const j=await r.json();
+    if(!Array.isArray(j.data)) throw Error('catalog:invalid');
+    for(const x of j.data) if(validId(x?.id)&&!retired(x)&&!seen.has(x.id)){seen.add(x.id);data.push(x);}
+    if(j.has_more!==true) break;
+    const next=j.last_id || j.data.at(-1)?.id;
+    if(!validId(next)||next===after||page===19) throw Error('catalog:pagination');
+    after=next;
+  }
   nvidiaCatalogCache = { key, at: Date.now(), data };
   return data;
 }
@@ -267,6 +276,7 @@ function entry(provider, x, allowed) {
     cap = capability(provider, x.id, x);
   return {
     id: x.id,
+    name: String(x.display_name||x.name||x.id).slice(0,250),
     kind: other ? 'other' : 'chat-or-unknown',
     autoEligible: approved && !other && !paid,
     selectable: !other && !paid && (approved || provider === 'nvidia'),
@@ -391,8 +401,10 @@ export default {
         if (provider === 'nvidia') {
           try {
             let all = await nvidiaCatalog(key, endpoint, data.refresh === true);
+            const credentialHash=await fingerprint('nvidia:'+key);
+            let unavailable=[];try{unavailable=(await ledger(env,'modelStatus',{credential:credentialHash})).unavailable||[];}catch{}
             return reply({
-              data: all.map((x) => entry(provider, x, allowed)),
+              data: all.map(x=>{const e=entry(provider,x,allowed);return ((unavailableNvidia.get(credentialHash+':'+x.id)||0)>Date.now()||unavailable.includes(x.id))?{...e,selectable:false,autoEligible:false,unavailable:true}:e;}),
               complete: true,
               checkedAt: Date.now(),
             });
@@ -418,7 +430,8 @@ export default {
           return reply({ error: 'Conferma manualmente un endpoint gratuito NVIDIA.' }, 403);
         try {
           modelMeta = (await nvidiaCatalog(key, endpoint)).find((x) => x.id === data.model);
-          if (!modelMeta)
+          if (!modelMeta) modelMeta=(await nvidiaCatalog(key,endpoint,true)).find(x=>x.id===data.model);
+          if (!modelMeta || await temporarilyUnavailable(key,data.model,env))
             return reply({ error: 'Modello non presente nel catalogo NVIDIA attivo. Aggiorna il catalogo.' }, 404);
         } catch {
           return reply({ error: 'Catalogo NVIDIA non disponibile' }, 502);
@@ -568,16 +581,15 @@ export default {
         if (reservation.blocked) throw new Blocked(reservation);
         if (provider === 'nvidia' && reservation.maxTokens) payload.max_tokens = Math.min(payload.max_tokens,reservation.maxTokens);
         const start = Date.now();
-        finish = (status, usage = {}) =>
-          ctx.waitUntil(
-            ledger(env, 'finish', {
-              id: reservation.id,
-              status,
-              duration: Math.max(1, Date.now() - start),
-              input: usage.prompt_tokens ?? null,
-              output: usage.completion_tokens ?? null,
-            }).catch(() => console.warn('usage.finish.failed')),
-          );
+        finish = (status, usage = {}, estimatedOutput = null, rejected = false) => {
+          const settled=ledger(env,'finish',{
+            id:reservation.id,status,duration:Math.max(1,Date.now()-start),
+            input:usage.prompt_tokens??null,output:usage.completion_tokens??null,
+            estimatedOutput,rejected,
+          }).catch(()=>console.warn('usage.finish.failed'));
+          ctx.waitUntil(settled);
+          return settled;
+        };
         try {
           upstream = await fetch(endpoint + '/chat/completions', {
             method: 'POST',
@@ -591,7 +603,8 @@ export default {
           return reply({ error: 'Provider non raggiungibile' }, 502);
         }
         if (upstream.ok) break;
-        finish(upstream.status);
+        await finish(upstream.status, {}, null, [400,401,403,404,422,429,503].includes(upstream.status));
+        if(provider==='nvidia'&&route==='/chat'&&upstream.status===404){await markUnavailable(key,data.model,env);nvidiaCatalogCache=null;}
         const reader = upstream.body?.getReader();
         let failure = '';
         if (reader) {
@@ -658,7 +671,7 @@ export default {
         ctx.waitUntil(ledger(env,'groqQuota',{credential,model:data.model,snapshot}).catch(()=>console.warn('usage.groqQuota.failed')));
       }
       if (!upstream.ok) {
-        return new Response(JSON.stringify({ error: 'Errore provider', upstream: upstream.status }), {
+        return new Response(JSON.stringify({ error: upstream.status===404&&provider==='nvidia'?'Modello NVIDIA non raggiungibile. Riprova tra 10 minuti o seleziona AUTO.':'Errore provider', upstream: upstream.status }), {
           status: upstream.status >= 400 && upstream.status <= 599 ? upstream.status : 502,
           headers: {
             ...cors,
@@ -669,7 +682,7 @@ export default {
         });
       }
       if (upstream.status === 202 || !upstream.body) {
-        finish(503);
+        await finish(503, {}, null, true);
         return reply({ error: 'Risposta asincrona o vuota del provider' }, 503);
       }
       const sse = upstream.headers.get('Content-Type')?.includes('text/event-stream');

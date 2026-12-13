@@ -174,13 +174,17 @@ export function paidModel(meta = {}) {
 export function retired(meta = {}) {
   return (
     meta.deprecated === true ||
+    meta.deprecation?.deprecated === true ||
+    meta.lifecycle?.deprecated === true ||
+    meta.is_active === false ||
+    /(?:^|[\s(/_\-])(?:deprecated|retired|end.of.life)(?:$|[\s)/_\-])/i.test(String(meta.id||"")+" "+String(meta.name||"")+" "+String(meta.display_name||"")) ||
     meta.is_deprecated === true ||
     meta.active === false ||
     meta.available === false ||
-    [meta.status, meta.lifecycle, meta.lifecycle_status, meta.availability].some(
+    [meta.status, meta.lifecycle, meta.lifecycle?.status, meta.lifecycle_status, meta.availability, meta.availability?.status, meta.deprecation?.status].some(
       (x) =>
         typeof x === 'string' &&
-        /^(deprecated|retired|disabled|unavailable|removed|sunset|decommissioned|end.of.life)$/i.test(x.trim()),
+        /^(deprecated|retired|disabled|unavailable|removed|sunset|decommissioned|end.of.life|inactive|discontinued)(?:\s*[:(].*)?$/i.test(x.trim()),
     )
   );
 }
