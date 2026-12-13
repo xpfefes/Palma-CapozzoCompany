@@ -71,7 +71,7 @@ export class SharedUsage {
       ? JSON.parse(row.limits)
       : Object.fromEntries(policies.map(([k, , n]) => [k, Number(this.env['NEX_LIMIT_' + k.toUpperCase()] ?? n)]));
     if (!validLimits(limits)) throw Error('Invalid quota configuration');
-    return {...limits,minute:limits.minute??40,five:Math.min(40,limits.five),week:Math.min(240,limits.week)};
+    return {...limits,minute:Math.min(40,limits.minute??40)};
   }
   window(at, limits, key, span, label) {
     const b=this.bonus(at), cutoff=Math.max(at-span,key==='five'?b.five:key==='week'?b.week:0);
@@ -110,11 +110,21 @@ export class SharedUsage {
         x.status,x.duration,x.input,actual,actual==null?estimate:null,basis,basis,basis,basis,basis,+!!x.rejected,x.id);
       return {ok:true};
     }
+    if(action==='adminAttempt') {
+      this.sql.exec('CREATE TABLE IF NOT EXISTS admin_attempts(actor TEXT PRIMARY KEY, since INTEGER NOT NULL, failures INTEGER NOT NULL)');
+      const old=this.sql.exec('SELECT since,failures FROM admin_attempts WHERE actor=?',x.actor).toArray()[0];
+      const active=old&&at-old.since<900000;
+      if(active&&old.failures>=5)return {ok:false,locked:true,retryAfter:Math.ceil((old.since+900000-at)/1000)};
+      if(x.verified===true){this.sql.exec('DELETE FROM admin_attempts WHERE actor=?',x.actor);return {ok:true};}
+      this.sql.exec('INSERT OR REPLACE INTO admin_attempts VALUES(?,?,?)',x.actor,active?old.since:at,active?old.failures+1:1);
+      return {ok:false};
+    }
+    if(action==='readConfig') return {limits:this.limits()};
     if (action === 'configure') {
-      if (!validLimits(x.limits)||x.limits.five>40||x.limits.week>240) return { error: 'Limiti non validi: massimo 40 sessione, 240 settimana' };
+      if (!validLimits(x.limits)||(x.limits.minute??40)>40) return { error: 'Limiti non validi: 1–20000 unità, guardia 1–40 al minuto' };
       this.sql.exec(
         'INSERT OR REPLACE INTO config VALUES(1,?)',
-        JSON.stringify({minute:this.limits().minute,...x.limits}),
+        JSON.stringify({minute:x.limits.minute??this.limits().minute,five:x.limits.five,week:x.limits.week}),
       );
       return { ok: true };
     }

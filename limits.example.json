@@ -1,0 +1,7 @@
+{
+  "limits": {
+    "five": 40,
+    "week": 240,
+    "minute": 40
+  }
+}

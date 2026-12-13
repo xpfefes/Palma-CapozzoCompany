@@ -3492,3 +3492,18 @@ html[data-layout=even-halo] .empty h1{font-weight:500;letter-spacing:-.035em}
 .even-quick{display:flex;align-items:center;gap:8px;margin:0}.even-quick input{min-width:0;border-radius:15px;flex:1;background:var(--bg);padding:12px;font-size:14px}.even-add{display:grid;place-items:center;flex:none;width:42px;height:42px;background:var(--text);color:var(--bg);border-radius:14px;padding:0}.even-add svg{width:21px;height:21px}.even-add:hover{background:var(--text);opacity:.85}
 .even-stat{display:grid;grid-template-columns:1fr 1fr;gap:8px}.even-stat>div{background:color-mix(in srgb,var(--text) 5%,transparent);border-radius:15px;padding:13px;display:grid;gap:7px}.even-stat strong{font-size:23px;font-variant-numeric:tabular-nums}.even-stat small{font-size:12px}
 .even-task{display:flex;align-items:center;gap:4px;padding-top:10px;border-top:1px solid var(--line)}.even-task-text{flex:1;min-width:0;display:grid;gap:6px;overflow-wrap:anywhere}.even-task-text b{font-size:14px;font-weight:550}.even-task-text small{font-size:12px}.even-task button{flex:none;padding:8px;min-width:36px;width:36px;min-height:36px;height:36px;border-radius:12px}.even-task button svg{width:19px;height:19px}.even-foot{color:var(--muted);font-size:11px;line-height:1.55;margin:0}
+
+/* 6.8: a second, optional model picker. Existing floating menu is unchanged. */
+#intelligenceMenu.tier-sheet[open]{inset:auto 0 max(8px,env(safe-area-inset-bottom)) 0!important;margin:0 auto!important;width:min(580px,calc(100% - 16px))!important;max-height:min(82dvh,780px)!important;padding:12px 16px 18px;border-radius:32px;overflow:auto;background:var(--panel);transform-origin:bottom center;animation:tier-rise .22s ease-out;}
+#intelligenceMenu.tier-sheet::backdrop{background:#0005;}
+#intelligenceMenu.tier-sheet:before{content:'';display:block;width:52px;height:4px;border-radius:5px;background:var(--muted);opacity:.5;margin:0 auto 6px;}
+.tier-header{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center;padding:4px 0 12px;font-size:19px;}
+.tier-close{border-radius:50%;width:40px;height:40px;font-size:26px;background:color-mix(in srgb,var(--text) 10%,transparent);}
+.tier-toolbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;}.tier-toolbar>*{min-width:0;width:100%;}
+.tier-model-list{display:grid;gap:12px;}.tier-group{border-radius:22px;padding:12px;background:color-mix(in srgb,var(--text) 5%,var(--panel));}.tier-group h3{margin:0 10px 4px;font-size:13px;color:var(--muted);}.tier-description{margin:0 10px 6px;color:var(--muted);font-size:11px;}
+#intelligenceMenu.tier-sheet .intelligence-row{padding:13px 10px;min-height:56px;font-size:16px;}.tier-group .intelligence-row+.intelligence-row{border-top:1px solid color-mix(in srgb,var(--text) 12%,transparent);border-radius:0;}.tier-group .intelligence-row-text small{overflow-wrap:anywhere;line-height:1.35;}
+.catalog-alias{grid-column:1/-1;font-size:12px;justify-self:start;padding:5px 10px;}.catalog-name{min-width:0;overflow-wrap:anywhere;}
+@keyframes tier-rise{from{transform:translateY(25px);opacity:0}to{transform:translateY(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){#intelligenceMenu.tier-sheet[open]{animation:none;}}
+.catalog-full-row{flex-wrap:wrap}.catalog-full-row .catalog-name{flex:1 1 50%}.catalog-full-row .catalog-alias{flex:0 0 auto;margin-left:auto;max-width:100%;}
+.usage-section-title{user-select:none;-webkit-user-select:none;touch-action:manipulation;}

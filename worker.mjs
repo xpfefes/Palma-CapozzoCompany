@@ -358,19 +358,26 @@ export default {
       if (!data || typeof data !== 'object') return reply({ error: 'Dati mancanti' }, 400);
       const workmode=data.workmode==='duty'?'duty':'chat';
       if ((['/plan','/research'].includes(route)||(route==='/chat'&&['compact','check'].includes(data.kind)))&&workmode!=='duty') return reply({error:'Strumenti riservati a Duty'},403);
-      const admin =
-        env.NEX_SEPARATE_ACCOUNTS === 'true' &&
-        new Set(split(env.ALLOWED_UIDS)).size >= 2 &&
-        split(env.NEX_ADMIN_UIDS).includes(uid);
+      const admins=split(env.NEX_ADMIN_UIDS);
+      const admin=admins.length ? admins.includes(uid) : true;
       if (route === '/limits') {
         if (!admin) return reply({ error: 'Amministratore richiesto' }, 403);
-        if (!validLimits(data.limits)||data.limits.five>40||data.limits.week>240) return reply({ error: 'Limiti non validi: massimo 40 sessione, 240 settimana' }, 400);
-        return reply(await ledger(env, 'configure', { limits: data.limits }));
+        const secret=env.NEX_ADMIN_CODE;
+        if(typeof secret!=='string'||secret.length<12||secret.length>256) return reply({error:'Configura NEX_ADMIN_CODE nei Secrets Cloudflare (12–256 caratteri).'},403);
+        const supplied=typeof data.code==='string'&&data.code.length<=256?data.code:'';
+        const digest=async v=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+        const [a,b]=await Promise.all([digest(secret),digest(supplied)]);
+        let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
+        const gate=await ledger(env,'adminAttempt',{actor:uid,verified:diff===0});
+        if(!gate.ok)return reply({error:gate.locked?'Troppi tentativi. Riprova tra 15 minuti.':'Codice non valido.',retryAfter:gate.retryAfter},gate.locked?429:403);
+        if(data.action==='read')return reply(await ledger(env,'readConfig',{}));
+        if(data.action!=='write'||!validLimits(data.limits)||(data.limits.minute??40)>40)return reply({error:'Limiti non validi: 1–20000 unità; guardia 1–40 al minuto.'},400);
+        return reply(await ledger(env,'configure',{limits:data.limits}));
       }
       if (route === '/usage') {
         const gkey=typeof data.personalGroqKey==='string' && /^gsk_[\w-]{10,}$/.test(data.personalGroqKey) && data.personalGroqKey.length<300 ? data.personalGroqKey : env.GROQ_API_KEY;
         const groqCredential=gkey && validId(data.groqModel) ? await fingerprint('groq:'+gkey) : '';
-        return reply({ ...(await ledger(env, 'snapshot', { history: data.history === true, workmode, groqCredential, groqModel:groqCredential?data.groqModel:null })), admin });
+        return reply({ ...(await ledger(env, 'snapshot', { history: data.history === true, workmode, groqCredential, groqModel:groqCredential?data.groqModel:null })) });
       }
       if (
         route === '/research' &&

@@ -1,3 +1,4 @@
+import { TIERS, modelKey, modelPresentation, normalizeLimits } from './model-display.js?v=68';
 import { localLimit, effectiveInputLimit, estimateMessages, historyMessage, fitMessages, displayPercent } from './context65.js?v=67';
 import { upsertCommitted, mergeSnapshots } from './sync-state.js?v=67';
 import { THEMES, themeIds } from './themes.js?v=67';
@@ -24,6 +25,8 @@ const $ = (id) => document.getElementById(id),
   uuid = () => crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`,
   now = () => Date.now();
 const defaults = {
+  modelPicker: 'floating',
+  modelAliases: {},
   name: 'Giuseppe',
   ai: 'NEX',
   color: '#4e8dff',
@@ -297,7 +300,7 @@ function applyPrefs() {
   $('topModel').textContent =
     prefs.autoModel
       ? (prefs.provider==='nvidia'?'AUTO':'AUTO · '+providers[prefs.provider])
-      : prefs.model?.split('/').at(-1) || providers[prefs.provider];
+      : modelName(prefs.model,prefs.provider) || providers[prefs.provider];
   $('effortBtn').textContent = preferredEfforts().includes(prefs.effort)
     ? LABELS[prefs.effort] || 'AUTO'
     : 'Livello';
@@ -568,7 +571,8 @@ function renderThread(scroll = false) {
           b.append(list);
         }
         b.append(
-          el('p', '', m.model),
+          el('p', '', modelName(m.model,m.provider||'nvidia')),
+          el('small','muted','ID API: '+m.model),
           el('p', '', 'Effort: ' + (m.effort || 'auto')),
           el('p', '', 'Budget output: ' + (m.tokenBudget || 'non comunicato')),
           el('p', '', 'Fine: ' + (m.finishReason || 'non comunicata')),
@@ -1098,6 +1102,7 @@ function placeIntelligence() {
   let d = $('intelligenceMenu'),
     a = intelligenceAnchor;
   if (!d.open || !a) return;
+  if(d.classList.contains('tier-sheet')){for(const k of ['width','maxHeight','left','top'])d.style[k]='';return;}
   let r = a.getBoundingClientRect(),
     v = window.visualViewport,
     left = v?.offsetLeft || 0,
@@ -1128,12 +1133,19 @@ function preferredEfforts() {
 function favoriteIds() {
   return Array.isArray(prefs.favorites) ? prefs.favorites : [];
 }
-function modelName(id) {
-  return String(id || '')
-    .split('/')
-    .at(-1)
-    .replace(/-vl-120b-a12b$/i, '')
-    .replace(/-/g, ' ');
+function modelName(id,provider=prefs.provider) {
+  return modelPresentation(provider,id,prefs.modelAliases).name;
+}
+function modelTier(provider,id){return modelPresentation(provider,id,prefs.modelAliases).tier;}
+function editModelAlias(provider,id,onDone){
+  const key=modelKey(provider,id),current=modelPresentation(provider,id,prefs.modelAliases);
+  const b=modal('Nome e fascia modello');
+  b.append(el('p','muted',providers[provider]+' · '+id));
+  const alias=field(b,'Nome visualizzato',current.alias);alias.maxLength=80;
+  const tier=field(b,'Fascia nel selettore',prefs.modelAliases?.[key]?.tier||'auto',{options:[['auto','Automatica (indicativa)'],...TIERS.map(t=>[t[0],t[1]])]});
+  b.append(el('p','muted','Solo sul dispositivo. ID API, disponibilità e peso delle quote non cambiano.'),btn('Salva',()=>{
+    try{ensureNoKey(alias.value);const next={...(prefs.modelAliases||{})};const value={alias:alias.value.trim(),tier:tier.value};if(!value.alias&&value.tier==='auto')delete next[key];else next[key]=value;prefs.modelAliases=next;applyPrefs();onDone?.();}catch(e){notice(e.message);}
+  },'primary'),btn('Ripristina nome e fascia',()=>{const next={...(prefs.modelAliases||{})};delete next[key];prefs.modelAliases=next;applyPrefs();onDone?.();}));
 }
 function modelLabel() {
   return prefs.autoModel
@@ -1185,6 +1197,7 @@ function models(event, onPick, initial) {
   }
   intelligenceAnchor = event?.currentTarget || $('modelBtn');
   intelligenceAnchor.setAttribute('aria-expanded', 'true');
+  d.classList.toggle('tier-sheet',prefs.modelPicker==='tiers');
   let page = 'quick',
     seq = 0;
   function row(label, action, { mark = '', disabled = false, sub = '' } = {}) {
@@ -1213,6 +1226,7 @@ function models(event, onPick, initial) {
     body.replaceChildren();
     let top = row(modelLabel(), favorites, { mark: '›' });
     top.classList.add('intelligence-model');
+    if(d.classList.contains('tier-sheet'))sheetHeader('Effort');
     body.append(top, el('div', 'intelligence-divider'), el('div', 'intelligence-caption', 'Intelligenza'));
     let allow = allowedEfforts(
       prefs.autoModel,
@@ -1239,7 +1253,21 @@ function models(event, onPick, initial) {
     body.append(el('div', 'intelligence-divider'), row('Impostazioni', settings, { mark: '›' }));
     placeIntelligence();
   }
+  function sheetHeader(title){const h=el('div','tier-header');const close=btn('×',()=>d.close(),'tier-close');close.setAttribute('aria-label','Chiudi');h.append(close,el('b','',title),el('span'));body.append(h);}
+  async function tierModels(provider=prefs.provider){
+    page='tiers';intelligencePage='favorites';body.replaceChildren();sheetHeader('Modelli');
+    const top=el('div','tier-toolbar'),choice=el('select');choice.setAttribute('aria-label','Provider');for(const [p,n] of Object.entries(providers))choice.add(new Option(n,p));choice.value=provider;choice.onchange=()=>tierModels(choice.value);top.append(choice);
+    const search=el('input');search.type='search';search.placeholder='Cerca modello';search.setAttribute('aria-label','Cerca modello');top.append(search);body.append(top);
+    if(prefs.showAutoModel!==false&&provider!=='custom')body.append(row('AUTO · '+providers[provider],()=>{if(setModel(provider,null))finish();},{mark:prefs.autoModel&&prefs.provider===provider?'✓':'',sub:'Selezione automatica'}));
+    const list=el('div','tier-model-list'),status=el('p','intelligence-caption','Caricamento…');body.append(list,status);
+    body.append(row('Effort · '+(LABELS[prefs.effort]||'AUTO'),quick,{mark:'›'}),row('Catalogo e nomi',()=>{d.close();catalogSettings(onPick,provider);},{mark:'›'}));
+    const n=++seq;
+    try{const data=await loadCatalog(provider);if(n!==seq||!d.open||page!=='tiers'||!list.isConnected)return;
+      const draw=()=>{list.replaceChildren();const term=search.value.toLowerCase().trim();const rows=data.filter(x=>x.selectable!==false&&(!term||[x.id,modelName(x.id,provider)].some(v=>v.toLowerCase().includes(term))));for(const [key,label,desc] of TIERS){const group=rows.filter(x=>modelTier(provider,x.id)===key).sort((a,b)=>modelName(a.id,provider).localeCompare(modelName(b.id,provider)));if(!group.length)continue;const section=el('section','tier-group');section.append(el('h3','',label),el('p','tier-description',desc));for(const x of group){const b=row(modelName(x.id,provider),()=>{if(setModel(provider,x))finish();},{mark:!prefs.autoModel&&prefs.provider===provider&&prefs.model===x.id?'✓':'',sub:x.id});section.append(b);}list.append(section);}status.textContent=rows.length?rows.length+' modelli · fasce indicative e personalizzabili':'Nessun modello selezionabile.';};search.oninput=draw;draw();
+    }catch(e){if(n===seq&&list.isConnected)status.textContent=e.message;}
+  }
   async function favorites() {
+    if(d.classList.contains('tier-sheet'))return tierModels();
     page = 'favorites';
     intelligencePage = 'favorites';
     body.replaceChildren();
@@ -1266,7 +1294,7 @@ function models(event, onPick, initial) {
         p = key.split(':')[0];
       if (!x || x.selectable === false) continue;
       let b = row(
-        modelName(x.id),
+        modelName(x.id,p),
         () => {
           if (setModel(p, x)) finish();
         },
@@ -1311,6 +1339,7 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
       prefs.effort = 'auto';
     applyPrefs();
   };
+  const picker=field(section,'Selettore modelli',prefs.modelPicker,{options:[['floating','Classico flottante'],['tiers','Scheda per fasce']]});picker.onchange=()=>{prefs.modelPicker=picker.value;applyPrefs();};
   const showAuto = check(section, 'Mostra il selettore AUTO per i modelli', prefs.showAutoModel !== false);
   showAuto.onchange = () => {
     if (!showAuto.checked && prefs.autoModel) {
@@ -1362,7 +1391,7 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
     results.replaceChildren();
     const normalize = v=>String(v||'').toLowerCase().replace(/[^a-z0-9]+/g,'');
     const term=normalize(search.value);
-    let data = rows.filter(x=>(provider.value==='nara'||showOther.checked||x.selectable!==false) && (!term || normalize(x.id).includes(term) || normalize(x.name).includes(term)));
+    let data = rows.filter(x=>(provider.value==='nara'||showOther.checked||x.selectable!==false) && (!term || normalize(x.id).includes(term) || normalize(x.name).includes(term) || normalize(modelName(x.id,provider.value)).includes(term)));
     if(!data.length) results.append(el('p','muted','Nessun modello corrispondente nel catalogo restituito dalla tua chiave. Aggiorna il catalogo o cambia provider.'));
     status.textContent = `${data.length} visibili · ${rows.filter(x=>x.selectable!==false).length} selezionabili · ${rows.length} totali API`;
     for (let x of data) {
@@ -1370,7 +1399,7 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
         k = p + ':' + x.id,
         card = el('div', 'catalog-full-row'),
         desc = el('div', 'catalog-name');
-      desc.append(el('b', '', x.id));
+      desc.append(el('b', '', modelName(x.id,p)),el('small','',x.id));
       let caps = capFor(p, x.id, 'none'),
         levels = supported(caps)
           .filter((e) => e !== 'auto')
@@ -1423,7 +1452,7 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
         'catalog-use',
       );
       use.disabled = x.selectable === false;
-      card.append(desc, star, use);
+      card.append(desc, star, use,btn('Nome / fascia',()=>editModelAlias(p,x.id,()=>catalogSettings(onPick,p)),'catalog-alias'));
       if(['groq','nara','openrouter'].includes(p)&&x.selectable===true&&!caps.visionKnown&&!caps.visionDeclared&&!caps.vision){
         card.append(btn('Vision manuale',()=>{if(!confirm('Il catalogo non dichiara Vision. Hai verificato che questo modello accetti immagini?'))return;if(setModel(p,x)){prefs.vision=true;applyPrefs();$('modal').close();onPick?.();}},'outline'));
       }
@@ -1475,7 +1504,7 @@ function catalogSettings(onPick, initialProvider = prefs.provider) {
   refresh();
 }
 function experienceSettings() {
-  let b = modal('Esperienza Omni-6.7'),
+  let b = modal('Esperienza Omni-6.8'),
     c = el('div', 'omni5-section');
   b.append(c);
   for (let [k, label, sub] of [
@@ -1894,7 +1923,7 @@ async function api(path, body, signal, raw = false) {
       info.code === 'NEX_LIMIT'
         ? 'Quota NEX esaurita · ' + (info.blocked.filter(w=>w.key!=='minute').map(w=>w.label).join(' e ') || 'Attesa temporanea del provider')
         : r.status === 429
-          ? 'Limite ' + body.provider + ' raggiunto'
+          ? (path==='/limits' ? String(info.error||'Troppi tentativi.') : 'Limite ' + body.provider + ' raggiunto')
           : r.status === 404 && body.provider === 'nvidia' && ['/chat','/plan'].includes(path) ? 'Modello NVIDIA non disponibile: '+body.model+'. Scegli AUTO o un altro modello.' : r.status + ' — ' + String(info.error || 'Errore di rete').slice(0, 200);
     throw Object.assign(Error(message), {
       code: info.code,
@@ -2501,7 +2530,7 @@ async function generate(regenerate = false, resume = false) {
               ? 'Recupero'
               : 'Generazione') +
           ' · ' +
-          modelName(selected)+(fitted.trimmed?' · estratto del testo troppo lungo':'') ,
+          modelName(selected,provider)+(fitted.trimmed?' · estratto del testo troppo lungo':'') ,
       );
       const outputHint = provider==='nara' ? 0 : cap.maxTokens && cap.outputDeclared ? cap.maxTokens : null;
       const r = await api(
@@ -2999,7 +3028,7 @@ function renderWorkspace() {
     panelRow(page,'even','Aspetto',THEMES.length+' stili · anteprima immediata',appearancePanel);
     panelRow(page, 'settings', 'Profili e istruzioni', 'Identità e preferenze', profile);
     panelRow(page, 'settings', 'Modelli e intelligenza', 'Vetrina, livelli e Force', () => catalogSettings());
-    panelRow(page, 'even', 'Esperienza Omni-6.7', 'Animazioni, Self Check, Task Engine', experienceSettings);
+    panelRow(page, 'even', 'Esperienza Omni-6.8', 'Animazioni, Self Check, Task Engine', experienceSettings);
     panelRow(page, 'settings', 'Personalizzazione avanzata', 'Sfondi, caratteri, percentuali e vetro', advancedAppearance);
     panelRow(page, 'chart', 'Usage e quote', 'Modelli, token, richieste e profili', usagePanel);
     panelRow(page, 'file', 'Archiviazione', 'Spazio e pulizia locale', storagePanel);
@@ -3109,7 +3138,7 @@ async function refreshShared(history = false) {
     if (seq !== syncSequence) return;
     shared = { ...result, start: performance.now() };
     if (history && quotaView?.history.isConnected) displayHistory(quotaView.history, result);
-    if (quotaView?.admin.isConnected) quotaView.admin.hidden = !shared.admin;
+
   } catch {
     if (seq === syncSequence) {
       shared = null;
@@ -3238,28 +3267,26 @@ function displayHistory(parent, data) {
   parent.append(detail, events);
 }
 function adminPanel() {
-  if (!shared?.admin) return;
-  const b = modal('Limiti interni NEX'),
-    inputs = shared.windows.map((w) => [w.key, field(b, w.label, w.limit, { type: 'number' })]);
-  b.append(
-    el(
-      'p',
-      'muted',
-      'La modifica vale per entrambi e mantiene tutte le prenotazioni. Valori interi: massimo 40 per 5 ore e 240 per settimana.',
-    ),
-    btn(
-      'Applica limiti',
-      async () => {
-        try {
-          await api('/limits', { limits: Object.fromEntries(inputs.map(([k, i]) => [k, Number(i.value)])) });
-          usagePanel();
-        } catch (e) {
-          b.append(el('p', 'danger', e.message));
-        }
-      },
-      'primary',
-    ),
-  );
+  const b=modal('Accesso riservato');
+  const code=field(b,'Codice amministratore','',{type:'password'});code.autocomplete='off';code.maxLength=256;
+  const status=el('p','muted','Il codice è verificato dal Worker e non viene memorizzato.');
+  const enter=btn('Accedi',async()=>{const secret=code.value;if(!secret)return;enter.disabled=true;try{const result=await api('/limits',{action:'read',code:secret});code.value='';if(!b.contains(enter)||!$('modal').open)return;adminEditor(secret,result.limits);}catch(e){status.textContent=e.message;code.value='';}finally{enter.disabled=false;}},'primary');
+  code.onkeydown=e=>{if(e.key==='Enter')enter.click();};b.append(status,enter);
+}
+function adminEditor(secret,limits){
+  const b=modal('Configurazione riservata');let locked=false;
+  const inputs=Object.fromEntries([['five','Budget 5 ore'],['week','Budget settimanale'],['minute','Protezione richieste/minuto']].map(([k,label])=>[k,field(b,label,limits[k],{type:'number'})]));
+  for(const [k,input] of Object.entries(inputs)){input.min=1;input.max=k==='minute'?40:20000;input.step=1;}
+  const status=el('p','muted','Modifiche condivise. Nessun reset dello storico.');
+  const json=field(b,'JSON configurazione',JSON.stringify({limits},null,2),{multiline:true});json.rows=8;
+  const values=()=>normalizeLimits(Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,Number(v.value)])));
+  const setValues=x=>{for(const [k,v] of Object.entries(x))inputs[k].value=v;json.value=JSON.stringify({limits:x},null,2);};
+  for(const input of Object.values(inputs))input.oninput=()=>{try{json.value=JSON.stringify({limits:values()},null,2);}catch{}};
+  const file=el('input');file.type='file';file.accept='.json,application/json';file.hidden=true;file.onchange=async()=>{try{const f=file.files[0];if(!f||f.size>16000)throw Error('File JSON troppo grande.');setValues(normalizeLimits(JSON.parse(await f.text())));status.textContent='JSON caricato. Premi Applica per pubblicare.';}catch(e){status.textContent=e.message;}finally{file.value='';}};
+  b.append(file,btn('Importa file JSON',()=>file.click()),btn('Leggi JSON incollato',()=>{try{setValues(normalizeLimits(JSON.parse(json.value)));status.textContent='JSON valido. Premi Applica.';}catch(e){status.textContent=e.message;}}),btn('Esporta JSON',()=>{try{const blob=new Blob([JSON.stringify({limits:values()},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='nex-limits.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}catch(e){status.textContent=e.message;}}),status);
+  const apply=btn('Applica limiti condivisi',async()=>{if(locked)return;try{const next=values();if(!confirm('Applicare i nuovi limiti a tutti gli utenti?'))return;locked=true;apply.disabled=true;await api('/limits',{action:'write',code:secret,limits:next});secret='';usagePanel();notice('Limiti condivisi aggiornati.');}catch(e){status.textContent=e.message;}finally{locked=false;apply.disabled=false;}},'primary');
+  b.append(apply,btn('Esci',()=>{secret='';usagePanel();}));
+  const clear=()=>{secret='';};$('modal').addEventListener('close',clear,{once:true});
 }
 function fallbackSettings() {
   const b = modal('Fallback NVIDIA → Groq');
@@ -3280,7 +3307,7 @@ function fallbackSettings() {
       ['', 'Scegli un preferito Groq'],
       ...favoriteIds()
         .filter((x) => x.startsWith('groq:'))
-        .map((k) => [k.slice(5), modelName(k.slice(5))]),
+        .map((k) => [k.slice(5), modelName(k.slice(5),'groq')]),
     ],
   });
   b.append(
@@ -3412,11 +3439,11 @@ function paintQuota() {
       refreshShared(false);
     const model=prefs.groqQuotaModel||(prefs.provider==='groq'?prefs.model:groqQuota.model);
     let q=quotaForModel(model);
-    if(shared?.groqQuota?.model===model){
+    if(shared?.groqQuota && shared.groqQuota.model===model){
       const serverQ=shared.groqQuota, delta=now()-serverClock();
       if(!q.at||serverQ.at+delta>q.at){q={...serverQ};for(const k of ['at','requestReset','tokenReset','rpmReset','tpdReset','retryAt'])if(Number.isFinite(q[k]))q[k]+=delta;}
     }
-    const local=shared?.groqLocal?.model===model?shared.groqLocal:null;
+    const local=shared?.groqLocal && shared.groqLocal.model===model?shared.groqLocal:null;
     const minuteLocal=local?.minute?.first && local.minute.first+60000<=serverClock()?null:local;
     const dayLocal=local?.dayReset && local.dayReset<=serverClock()?null:local;
     const minute=q.rpm!=null && groqField(q,'rpm','rpmReset')!=null ? {left:groqField(q,'rpm','rpmReset'),limit:q.rpmLimit,official:true} : groqLocalEstimate(model,minuteLocal,'rpm');
@@ -3496,7 +3523,7 @@ function usagePanel() {
   let b = modal('Usage and limits'),
     root = el('div', 'quota-root');
   $('modal').classList.add('usage-screen');
-  root.append(el('div','usage-section-title','Usage limits · NVIDIA')); 
+  const hiddenEntry=el('div','usage-section-title','Usage limits · NVIDIA');let taps=0,lastTap=0;hiddenEntry.onclick=()=>{const t=Date.now();taps=t-lastTap>1500?1:taps+1;lastTap=t;if(taps===5){taps=0;adminPanel();}};root.append(hiddenEntry); 
   let nv = quotaCard(root, '', [
     { label: 'Session limit · 5 ore', key:'five', percentOnly:true },
     { label: 'Weekly limit', key:'week', percentOnly:true },
@@ -3530,7 +3557,7 @@ function usagePanel() {
     probe,
     status,
     btn('Gestisci chiave Groq', groqSettings, 'quota-action'),
-    btn('Modello quote Groq',async()=>{const b=modal('Modello quote Groq');try{for(const m of (await loadCatalog('groq',true)).filter(x=>x.selectable))b.append(btn(modelName(m.id),()=>{prefs.groqQuotaModel=m.id;save('nex-prefs',prefs);usagePanel();}));}catch(e){b.append(el('p','muted',e.message));}},'quota-action'),
+    btn('Modello quote Groq',async()=>{const b=modal('Modello quote Groq');try{for(const m of (await loadCatalog('groq',true)).filter(x=>x.selectable))b.append(btn(modelName(m.id,'groq'),()=>{prefs.groqQuotaModel=m.id;save('nex-prefs',prefs);usagePanel();}));}catch(e){b.append(el('p','muted',e.message));}},'quota-action'),
   );
   let local = el('div', 'quota-detail'),
     localValue = el('b', '', '—');
@@ -3550,18 +3577,15 @@ function usagePanel() {
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   root.append(link);
-  const history = el('section', 'quota-card', user ? 'Caricamento…' : 'Accedi per lo storico dello spazio.'),
-    admin = btn('Modifica limiti', adminPanel, 'quota-action');
-  admin.hidden = true;
+  const history = el('section', 'quota-card', user ? 'Caricamento…' : 'Accedi per lo storico dello spazio.');
   root.append(el('div','usage-section-title','Attività e storico'),history);
   history.before(
     btn('Aggiorna utilizzo', () => refreshShared(true), 'quota-action'),
-    admin,
     btn('Passaggio a Groq', fallbackSettings, 'quota-action'),
   );
   legacyReport(root);
   b.append(root);
-  quotaView = { root, nv, gr, info, localValue, localReset, history, admin };
+  quotaView = { root, nv, gr, info, localValue, localReset, history };
   refreshShared(true);
   paintQuota();
 }
@@ -4280,7 +4304,7 @@ function altSettings(provider){
   if(nara&&altKey(provider)!==v)await revokeNara();
   (remember.checked?localStorage:sessionStorage).setItem(altSlot(provider),v);(remember.checked?sessionStorage:localStorage).removeItem(altSlot(provider));key.value='';clearAltCatalog(provider);
   try{const items=await loadCatalog(provider,true);b.append(el('p','muted',nara?'Chiave verificata: '+items.length+' modelli nel catalogo, '+items.filter(x=>x.selectable).length+' compatibili con la chat.':items.filter(x=>x.selectable).length+' modelli gratuiti selezionabili.'));}catch(e){b.append(el('p','muted',e.message));}
- },'primary'),btn('Usa AUTO · '+providers[provider],()=>{if(setModel(provider,null)){$('modal').close();switchTab('chat');}}),btn(nara?'Tutti i modelli':'Modelli e preferiti',()=>catalogSettings(undefined,provider)),btn(nara?'Scegli un modello':'Usa un modello gratuito',async()=>{try{let items=await loadCatalog(provider,true);if(!nara)items=items.filter(x=>x.selectable);const q=modal(nara?'Catalogo NaraRouter':'Modelli gratuiti');if(!items.length)q.append(el('p','muted',nara?'La chiave non restituisce alcun modello.':'Nessun modello a costo zero verificato.'));for(const m of items){const label=modelName(m.id)+(nara?(m.selectable===false?' · Non chat / non disponibile':m.zeroPriceVerified?' · Prezzo zero':' · Quota account'):'');const item=btn(label,()=>{if(!setModel(provider,m))return;prefs.effort='auto';prefs.favorites=[...new Set([...favoriteIds(),provider+':'+m.id])];applyPrefs();$('modal').close();switchTab('chat');});item.disabled=m.selectable===false;q.append(item);}}catch(e){notice(e.message);}}),btn('Rimuovi chiave',async()=>{if(nara)await revokeNara();localStorage.removeItem(altSlot(provider));sessionStorage.removeItem(altSlot(provider));clearAltCatalog(provider);$('modal').close();}));
+ },'primary'),btn('Usa AUTO · '+providers[provider],()=>{if(setModel(provider,null)){$('modal').close();switchTab('chat');}}),btn(nara?'Tutti i modelli':'Modelli e preferiti',()=>catalogSettings(undefined,provider)),btn(nara?'Scegli un modello':'Usa un modello gratuito',async()=>{try{let items=await loadCatalog(provider,true);if(!nara)items=items.filter(x=>x.selectable);const q=modal(nara?'Catalogo NaraRouter':'Modelli gratuiti');if(!items.length)q.append(el('p','muted',nara?'La chiave non restituisce alcun modello.':'Nessun modello a costo zero verificato.'));for(const m of items){const label=modelName(m.id,provider)+(nara?(m.selectable===false?' · Non chat / non disponibile':m.zeroPriceVerified?' · Prezzo zero':' · Quota account'):'');const item=btn(label,()=>{if(!setModel(provider,m))return;prefs.effort='auto';prefs.favorites=[...new Set([...favoriteIds(),provider+':'+m.id])];applyPrefs();$('modal').close();switchTab('chat');});item.disabled=m.selectable===false;q.append(item);}}catch(e){notice(e.message);}}),btn('Rimuovi chiave',async()=>{if(nara)await revokeNara();localStorage.removeItem(altSlot(provider));sessionStorage.removeItem(altSlot(provider));clearAltCatalog(provider);$('modal').close();}));
 }
 function attachmentMenu(){
  const items=[['camera','Fotocamera',()=>$('cameraFile').click()],['image','Foto',()=>$('imageFile').click()],['attach','File',()=>$('file').click()]];
@@ -4303,6 +4327,7 @@ function advancedAppearance(){
   const toggle=(k,label)=>{const f=check(b,label,prefs[k]);f.onchange=()=>{prefs[k]=f.checked;applyPrefs();};};
   toggle('backgroundMotion','Sfondo animato');toggle('motion','Microanimazioni');
   b.append(el('h3','','Interfaccia'));
+  change('modelPicker','Selettore modelli',[['floating','Classico flottante'],['tiers','Scheda per fasce']]);
   change('textScale','Dimensione risposte',[['theme','Dal tema'],['small','Piccola'],['normal','Normale'],['large','Grande'],['xlarge','Molto grande']]);
   change('roundness','Angoli',[['theme','Dal tema'],['square','Squadrati'],['soft','Morbidi'],['pill','Arrotondati']]);
   toggle('glass','Superfici in vetro');
