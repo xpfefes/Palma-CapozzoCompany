@@ -1,3 +1,4 @@
+import { estimateMessages } from './context65.js';
 import { capability, nonChat, paidModel, retired, requestedEffort } from './model-caps.js';
 import { ledger, Blocked, LedgerError, validLimits, meter, fingerprint } from './usage.mjs';
 export { SharedUsage } from './usage.mjs';
@@ -450,7 +451,7 @@ export default {
         return reply({ error: 'Zero Cost: OpenRouter accetta solo modelli :free' }, 403);
       if (
         !Array.isArray(data.messages) ||
-        data.messages.length > 25 ||
+        data.messages.length > 512 ||
         !data.messages.length ||
         data.messages.some((m) => !validMessage(m))
       )
@@ -508,15 +509,7 @@ export default {
       if (provider !== 'nvidia' && Number.isSafeInteger(data.outputHint) && data.outputHint > 0)
         payload.max_tokens = Math.min(payload.max_tokens, data.outputHint);
       if (cap.contextTokens) {
-        const estimatedInput = data.messages.reduce(
-          (n, m) =>
-            n +
-            4 +
-            (typeof m.content === 'string'
-              ? Math.ceil(m.content.length / 4)
-              : m.content.reduce((a, p) => a + Math.ceil((p.text?.length || 0) / 4), 0)),
-          0,
-        );
+        const estimatedInput = estimateMessages(data.messages).n;
         payload.max_tokens = Math.max(1, Math.min(payload.max_tokens, cap.contextTokens - estimatedInput - 64));
       }
       if (data.effort && data.effort !== 'auto') {

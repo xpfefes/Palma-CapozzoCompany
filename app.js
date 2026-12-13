@@ -1,9 +1,10 @@
-import { upsertCommitted, mergeSnapshots } from './sync-state.js?v=61';
-import { THEMES, themeIds } from './themes.js?v=61';
-import { planTurn, localAudit } from './task.js?v=61';
-import { groqSnapshot, groqField, groqLocalEstimate } from './quota.js?v=61';
-import { icon, iconize, iconButton, replaceExact, copySource } from './omni-shell.js?v=61';
-import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE } from './model-caps.js?v=61';
+import { localLimit, effectiveInputLimit, estimateMessages, historyMessage, fitMessages, displayPercent } from './context65.js?v=65';
+import { upsertCommitted, mergeSnapshots } from './sync-state.js?v=65';
+import { THEMES, themeIds } from './themes.js?v=65';
+import { planTurn, localAudit } from './task.js?v=65';
+import { groqSnapshot, groqField, groqLocalEstimate } from './quota.js?v=65';
+import { icon, iconize, iconButton, replaceExact, copySource } from './omni-shell.js?v=65';
+import { capability, supported, chooseEffort, LABELS, LEVELS, EXTRA_FREE } from './model-caps.js?v=65';
 import {
   MODELS,
   VISION_MODELS,
@@ -14,10 +15,10 @@ import {
   parseCalls,
   parseCalculations,
   ARTIFACT_INSTRUCTIONS,
-} from './agent.js?v=61';
-import { calculate } from './agent.js?v=61';
-import { CORE_PROMPT, UI_PROMPT, compactHistory, parseUI, mountUI, responseBlocks, uiText } from './intelligence.js?v=61';
-import { artifactSpec, downloadFile, previewFile } from './artifacts.js?v=61';
+} from './agent.js?v=65';
+import { calculate } from './agent.js?v=65';
+import { CORE_PROMPT, UI_PROMPT, compactHistory, parseUI, mountUI, responseBlocks, uiText } from './intelligence.js?v=65';
+import { artifactSpec, downloadFile, previewFile } from './artifacts.js?v=65';
 const $ = (id) => document.getElementById(id),
   cfg = window.NEX_CONFIG || {},
   uuid = () => crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`,
@@ -50,6 +51,14 @@ const defaults = {
   deep: false,
   keepAwake: false,
   motion: true,
+  quotaDecimals: false,
+  backgroundStyle: 'auto',
+  backgroundMotion: true,
+  backgroundIntensity: 'medium',
+  backgroundSpeed: 'slow',
+  textScale: 'theme',
+  roundness: 'theme',
+  glass: true,
   selfCheck: true,
   recovery: true,
   autoContinue: false,
@@ -109,25 +118,39 @@ const workMode=()=> (turnWorkMode || current()?.workmode || prefs.workmode)==='d
 let liveMetric = null,
   temporary = null;
 const tokenApprox = (s) => Math.ceil(String(s || '').length / 4);
-function promptEstimate(messages) {
-  let n = 0,
-    images = 0;
-  for (let m of messages) {
-    n += 4;
-    if (typeof m.content === 'string') n += tokenApprox(m.content);
-    else
-      for (let p of m.content || []) {
-        if (p.type === 'text') n += tokenApprox(p.text);
-        else if (p.type === 'image_url') images++;
-      }
+const promptEstimate = estimateMessages;
+// The dial describes NEX's local compaction threshold, never an invented model capacity.
+let draftEstimateCache = null;
+function contextState(){
+  const mode=workMode(), local=localLimit(mode), c=current();
+  const activeMetric=liveMetric && liveMetric.chatId===active && (busy || (!$('prompt')?.value.trim()&&!attachments.length)) && liveMetric?.workmode===mode ? liveMetric : null;
+  const previous=c?.messages?.at(-1);
+  const saved=!busy&&!$('prompt')?.value.trim()&&!attachments.length&&previous?.role==='assistant'&&previous.metrics&&(!previous.workmode||previous.workmode===mode)?previous.metrics:null;
+  const m=activeMetric||saved;
+  const cap=m ? (m.context??null) : (prefs.autoModel&&prefs.provider==='nvidia'?null:capFor(prefs.provider,prefs.model,prefs.mode).contextTokens??null);
+  const threshold=effectiveInputLimit(mode,cap);
+  if(m && (Number.isFinite(m.input)||Number.isFinite(m.usage?.prompt_tokens))){
+    const u=m.usage||{}, input=u.prompt_tokens??m.input??0,out=u.completion_tokens??m.estimatedTokens??Math.ceil((m.chars||0)/4);
+    const total=u.total_tokens??input+out;
+    return {model:activeMetric?.model||previous?.model||prefs.model||'AUTO',mode,local,threshold,cap,input,out,total,exact:Number.isFinite(u.total_tokens)||(Number.isFinite(u.prompt_tokens)&&Number.isFinite(u.completion_tokens)),inputExact:Number.isFinite(u.prompt_tokens),outExact:Number.isFinite(u.completion_tokens),m,source:activeMetric?.active?'Generazione in corso':'Ultima inferenza',images:m.images||0};
   }
-  return { n, images };
+  const history=c?.messages||[], draft=$('prompt')?.value||'', key=[history,history.length,draft,attachments,attachments.length,prefs.system,prefs.memory,prefs.privateMemory,mode,prefs.adaptive,c?.temporary];
+  let input,images;
+  if(draftEstimateCache&&key.every((v,i)=>v===draftEstimateCache.key[i]))({input,images}=draftEstimateCache);
+  else{
+    const entries=[{role:'system',content:CORE_PROMPT+'\n'+(prefs.system||'')+(mode==='duty'&&prefs.adaptive?UI_PROMPT:'')+(c?.temporary?'':(prefs.memory||'')+(prefs.privateMemory||''))},...history.map((x,i)=>historyMessage(x,i>=history.length-4))];
+    if(draft.trim()||attachments.length)entries.push(historyMessage({role:'user',text:draft,attachments}));
+    const estimate=estimateMessages(entries);input=estimate.n;images=estimate.images;draftEstimateCache={key,input,images};
+  }
+  return {model:prefs.autoModel&&prefs.provider==='nvidia'?'AUTO':prefs.model||'AUTO',mode,local,threshold,cap,input,out:0,total:input,exact:false,inputExact:false,outExact:false,m:null,source:'Stima prossima richiesta · prima della compressione',images};
 }
 function metricStart(messages, cap, model, provider) {
   let p = promptEstimate(messages);
   liveMetric = {
     model,
     provider,
+    chatId: active,
+    workmode: workMode(),
     input: p.n,
     images: p.images,
     context: cap.contextTokens || null,
@@ -148,11 +171,11 @@ function metricChunk(text = '', meta = {}) {
   }
   if (meta.nonstream) m.nonstream = true;
   if (meta.usage && typeof meta.usage === 'object')
-    m.usage = Object.fromEntries(
+    m.usage = {...m.usage,...Object.fromEntries(
       ['prompt_tokens', 'completion_tokens', 'total_tokens']
-        .filter((k) => Number.isFinite(meta.usage[k]))
+        .filter((k) => Number.isFinite(meta.usage[k]) && meta.usage[k]>=0)
         .map((k) => [k, meta.usage[k]]),
-    );
+    )};
 }
 function metricEnd() {
   if (!liveMetric) return;
@@ -171,41 +194,28 @@ function drawMetrics() {
       ? 'Groq · Quote'
       : !w || (serverClock() >= w.nextAt && w.nextAt != null) || serverClock() - shared.serverAt > 60000
         ? 'Quote'
-        : `Session ${Math.max(0,Math.floor(1000*(1-w.used/w.limit)+1e-8)/10)}%`;
+        : `Session ${displayPercent(100*(1-w.used/w.limit),prefs.quotaDecimals)}%`;
   rate.title = 'Utilizzo e quote';
   rate.classList.toggle('near-limit', !!w && w.used >= w.limit * 0.8);
   let speed = $('speedMetric'),
     ring = $('ctxRing'),
     ctx = $('ctxMetric');
-  if (!m) {
-    speed.textContent = '— t/s';
-    ctx.textContent = 'CTX —';
-    ring.style.setProperty('--fill', '0%');
-    ring.classList.remove('near-limit');
-    ctx.title = 'Il contesto viene misurato quando invii una richiesta';
-    return;
-  }
-  let u = m.usage || {},
-    out = Number.isFinite(u.completion_tokens) ? u.completion_tokens : Math.ceil(m.chars / 4),
-    exact = Number.isFinite(u.completion_tokens),
-    input = Number.isFinite(u.prompt_tokens) ? u.prompt_tokens : m.input,
-    estimate = !(exact && Number.isFinite(u.prompt_tokens));
-  let elapsed = Math.max(
-    0.15,
-    ((m.end || performance.now()) - (m.nonstream ? m.start : (m.first ?? m.start))) / 1000,
-  );
-  speed.textContent =
-    m.first === null && !exact ? '— t/s' : `${exact ? '' : '~'}${(out / elapsed).toFixed(1)} t/s`;
-  speed.title = exact
-    ? 'Token di completamento riportati dal provider / durata misurata'
-    : 'Stima da caratteri, include ragionamento se trasmesso';
-  let total = Number.isFinite(u.total_tokens) ? u.total_tokens : input + out,
-    pct = m.context ? Math.min(100, (total / m.context) * 100) : null;
-  ring.style.setProperty('--fill', (pct ?? 0) + '%');
-  ring.classList.toggle('near-limit', pct !== null && pct >= 80);
-  ctx.textContent =
-    pct === null ? 'CTX —' : `CTX ${estimate ? '~' : ''}${pct < 1 && pct > 0 ? '<1' : Math.round(pct)}%`;
-  ctx.title = `${estimate ? 'Stima ' : ' '}${total.toLocaleString('it-IT')} token / ${m.context?.toLocaleString('it-IT') || 'limite non dichiarato'}${m.images && estimate ? ' · immagini non incluse nella stima' : ''}. Contesto effettivo inviato e generato, non intera cronologia.`;
+  const cs=contextState();
+  if(m && m.chatId===active){
+    const out=m.usage?.completion_tokens??Math.ceil(m.chars/4), exact=Number.isFinite(m.usage?.completion_tokens);
+    const elapsed=Math.max(.15,((m.end||performance.now())-(m.nonstream?m.start:(m.first??m.start)))/1000);
+    speed.textContent=m.first===null&&!exact?'— t/s':`${exact?'':'~'}${(out/elapsed).toFixed(1)} t/s`;
+    speed.title=exact?'Token del provider / durata misurata':'Stima da caratteri, ragionamento incluso se trasmesso';
+  }else if(Number.isFinite(cs.m?.seconds)&&cs.m.seconds>0){
+    speed.textContent=`${cs.outExact?'':'~'}${(cs.out/cs.m.seconds).toFixed(1)} t/s`;
+  }else speed.textContent='— t/s';
+  const pct=Math.min(100,100*cs.total/cs.threshold);
+  ring.style.setProperty('--fill',pct+'%');
+  ring.classList.toggle('near-limit',pct>=80);
+  ctx.textContent=`CTX ${cs.exact?'':'~'}${pct>0&&pct<1?'<1':displayPercent(pct)}%`;
+  ctx.title=`${cs.exact?'Misurato':'Stimato'}: ${fmtNum(cs.total)} / ${fmtNum(cs.threshold)} token · AutoCompact, non blocco. ${cs.source}`;
+  if(ctxView?.root.isConnected)paintContext();
+
 }
 setInterval(drawMetrics, 500);
 
@@ -262,7 +272,15 @@ function check(parent, title, value) {
   return i;
 }
 function applyPrefs() {
-  document.documentElement.classList.toggle('no-motion', !prefs.motion);
+  const root=document.documentElement;
+  root.classList.toggle('no-motion', !prefs.motion);
+  root.dataset.backdrop=['auto','aurora','nebula','ocean','mesh','stars','plain'].includes(prefs.backgroundStyle)?prefs.backgroundStyle:'auto';
+  root.classList.toggle('animated-background',!!prefs.backgroundMotion);
+  root.classList.toggle('glass-off',!prefs.glass);
+  root.style.setProperty('--ambient-opacity',({low:'.4',medium:'.75',high:'1'}[prefs.backgroundIntensity]||'.75'));
+  root.style.setProperty('--ambient-speed',({slow:'30s',normal:'18s',fast:'10s'}[prefs.backgroundSpeed]||'30s'));
+  root.style.setProperty('--custom-font',({small:'14px',normal:'16px',large:'18px',xlarge:'20px'}[prefs.textScale]||'var(--nex-font,16px)'));
+  root.style.setProperty('--custom-radius',({square:'10px',soft:'22px',pill:'34px'}[prefs.roundness]||'var(--nex-radius,26px)'));
   try {
     save('nex-prefs', prefs);
   } catch {
@@ -310,12 +328,14 @@ function selectChat(id) {
     drawMetrics();
   }
   active = id;
+  draftEstimateCache=null;
   if(id)prefs.workmode=current()?.workmode||'chat';
   paintMode();
   attachments = [];
   renderAttachments();
   renderChats();
   renderThread(true);
+  drawMetrics();
   sidebar(false);
 }
 function renderChats() {
@@ -976,7 +996,7 @@ function profile() {
       options: THEMES.map(t=>[t[0],t[1]]),
     }),
     adaptive = check(b, 'Interfacce adattive nelle risposte', prefs.adaptive),
-    compact = check(b, 'AutoCompact · contesto automatico', prefs.compact),
+    compact = check(b, 'AutoCompact · conserva un riassunto dei messaggi precedenti', prefs.compact),
     semantic = check(b, 'AutoCompact semantico · una richiesta AI extra nelle chat lunghe', prefs.semantic),
     awake = check(b, 'Mantieni schermo acceso durante la generazione (se supportato)', prefs.keepAwake),
     system = field(b, 'Istruzioni AI condivise', prefs.system, { multiline: true }),
@@ -1455,7 +1475,7 @@ function catalogSettings(onPick) {
   refresh();
 }
 function experienceSettings() {
-  let b = modal('Esperienza Omni-6.1'),
+  let b = modal('Esperienza Omni-6.5'),
     c = el('div', 'omni5-section');
   b.append(c);
   for (let [k, label, sub] of [
@@ -2200,9 +2220,7 @@ async function generate(regenerate = false, resume = false) {
     let question = history.at(-1)?.text || '',
       task = planTurn(question, workMode()==='duty'?prefs:{...prefs,agent:false,taskMode:false,deep:false}),
       activity = [],
-      ctx = prefs.compact
-        ? compactHistory(history)
-        : { recent: history.slice(-24), summary: '', omitted: Math.max(0, history.length - 24) },
+      ctx = compactHistory(history,{maxTokens:localLimit(workMode()),summarize:prefs.compact}),
       hasImage = ctx.recent.slice(-4).some((m) => (m.attachments || []).some((a) => a.type === 'image')),
       provider = prefs.provider,
       candidates = [prefs.model],
@@ -2260,11 +2278,7 @@ async function generate(regenerate = false, resume = false) {
     let selected = candidates[0],
       sourceRefs = [];
     if (prefs.taskMode) notice('Preparazione del contesto');
-    if (prefs.compact) {
-      const size = capFor(provider, selected, prefs.mode).contextTokens;
-      if (size)
-        ctx = compactHistory(history, { maxChars: Math.max(3000, Math.min(100000, Math.floor(size * 2.2))) });
-    }
+    ctx=compactHistory(history,{maxTokens:effectiveInputLimit(workMode(),capFor(provider,selected,prefs.mode).contextTokens),summarize:prefs.compact});
     if (
       workMode()==='duty' && prefs.semantic &&
       prefs.compact &&
@@ -2345,7 +2359,7 @@ async function generate(regenerate = false, resume = false) {
       messages[0].content +=
         '\nVerified arithmetic result from the local calculator: ' + JSON.stringify(task.result);
     }
-    if (ctx.omitted && prefs.compact)
+    if (ctx.omitted)
       activity.push(
         (ctx.semantic ? 'AutoCompact semantico' : 'AutoCompact progressivo') + ' · ' + ctx.omitted + ' messaggi',
       );
@@ -2450,19 +2464,17 @@ async function generate(regenerate = false, resume = false) {
       const cap = capFor(provider, selected, mode);
       actualEffort =
         prefs.forceEffort && !fallback ? prefs.effort : chooseEffort(cap, prefs.effort, usingAuto && !fallback);
+      const fitted=fitMessages(bodyMessages,effectiveInputLimit(workMode(),cap.contextTokens),{summarize:prefs.compact});
+      bodyMessages=fitted.messages;
       metricStart(bodyMessages, cap, selected, provider);
+      if(fitted.omitted||fitted.trimmed){activity.push('AutoCompact finale · '+fitted.omitted+' messaggi · '+fitted.saved+' token stimati recuperati'+(fitted.trimmed?' · testo eccezionalmente lungo estratto':''));}
       Object.assign(liveMetric, {
         requested: provider === 'nvidia' ? 65536 : 8192,
-        omitted: ctx.omitted,
+        omitted: ctx.omitted+fitted.omitted,
         compressed: tokenApprox(ctx.summary),
-        saved: Math.max(0, tokenApprox(ctx.removedChars) - tokenApprox(ctx.summary)),
-        method: !prefs.compact
-          ? 'Disabilitato'
-          : ctx.semantic
-            ? 'Semantico'
-            : ctx.omitted
-              ? 'Progressivo'
-              : 'Non necessario',
+        saved: Math.max(0, tokenApprox(ctx.removedChars) - tokenApprox(ctx.summary))+fitted.saved,
+        method: ctx.semantic?'Semantico':ctx.omitted||fitted.omitted||fitted.trimmed?(prefs.compact?'Progressivo':'Selezione cronologia'):'Non necessario',
+        trimmed:fitted.trimmed,
       });
       notice(
         (fallback
@@ -2473,7 +2485,7 @@ async function generate(regenerate = false, resume = false) {
               ? 'Recupero'
               : 'Generazione') +
           ' · ' +
-          modelName(selected),
+          modelName(selected)+(fitted.trimmed?' · estratto del testo troppo lungo':'') ,
       );
       const outputHint = cap.maxTokens && cap.outputDeclared ? cap.maxTokens : null;
       const r = await api(
@@ -2564,7 +2576,7 @@ async function generate(regenerate = false, resume = false) {
       try {
         const next = [
           messages[0],
-          ...messages.slice(1).slice(-20),
+          ...messages.slice(1),
           { role: 'assistant', content: streamText.slice(-32000) },
           { role: 'user', content: 'Prosegui esattamente da dove si è interrotto il testo. Evita ripetizioni.' },
         ];
@@ -2621,6 +2633,8 @@ async function generate(regenerate = false, resume = false) {
               ),
               estimatedTokens: Math.ceil(liveMetric.chars / 4),
               context: liveMetric.context,
+              input: liveMetric.input, images:liveMetric.images, requested:liveMetric.requested??null, budget:liveMetric.budget??null,
+              omitted:liveMetric.omitted??0, compressed:liveMetric.compressed??0, saved:liveMetric.saved??0, method:liveMetric.method??'Non necessario', trimmed:!!liveMetric.trimmed,
             }
           : null,
       });
@@ -2843,6 +2857,47 @@ function switchTab(tab) {
   }
   renderWorkspace();
 }
+function evenTasks(){return load('nex5-tasks',[]);}
+function evenState(t){
+  if(t.done)return 'Completata';
+  if(!t.chatId)return 'Da avviare';
+  const c=chats.find(x=>x.id===t.chatId);
+  if(!c)return 'Chat non disponibile';
+  if(c.lock?.until>now())return 'In corso';
+  const last=c.messages?.at(-1);
+  if(last?.role==='assistant')return ['length','interrupted','cancelled'].includes(last.finishReason)?'Risposta parziale':'Risposta disponibile';
+  return c.messages?.length?'Da riprendere':'Pronta';
+}
+async function openEvenTask(t){
+  if(busy)return notice('Attendi la risposta in corso.');
+  if(t.chatId&&chats.some(c=>c.id===t.chatId)){selectChat(t.chatId);return;}
+  if(cloud&&!user){login();return;}
+  if(($('prompt').value.trim()||attachments.length)&&!confirm('Aprire una nuova attività? La bozza non inviata verrà sostituita.'))return;
+  if(temporary?.id===active&&!confirm('Chiudere la chat temporanea per preparare l’attività?'))return;
+  // New task chat, explicit user action; no automatic execution in the background.
+  const prev=prefs.workmode; prefs.workmode='duty';
+  let c;try{c=await newChat();}catch(e){prefs.workmode=prev;notice(e.message);return;}
+  if(!c){prefs.workmode=prev;return;}
+  t.chatId=c.id;save('nex5-tasks',evenTasks().map(x=>x.id===t.id?{...x,chatId:c.id}:x));
+  $('prompt').value='Even, aiutami con questa attività. Definisci i passaggi e completa ciò che è possibile con gli strumenti disponibili, senza fingere lavoro in background: '+t.title;
+  $('prompt').dispatchEvent(new Event('input'));$('prompt').focus();notice('Attività pronta in Duty · premi Invia per avviare.');
+}
+function renderEvenMini(page){
+  const hero=el('section','even-mini'), title=el('div','even-mini-head'), badge=el('span','even-pill','Locale');
+  title.append(el('strong','','Le tue attività'),badge);hero.append(title);
+  const form=el('form','even-quick'), input=el('input');input.placeholder='Cosa vuoi far fare a Even?';input.setAttribute('aria-label','Nuova attività Even');input.maxLength=240;
+  const add=el('button','even-add');add.type='submit';add.setAttribute('aria-label','Aggiungi attività');add.append(icon('plus'));form.append(input,add);
+  form.onsubmit=e=>{e.preventDefault();const title=input.value.trim();if(!title)return;try{ensureNoKey(title);save('nex5-tasks',[{id:uuid(),title,done:false},...evenTasks()]);renderWorkspace();}catch(e){notice(e.message);}};
+  hero.append(form);const tasks=evenTasks(), stats=el('div','even-stat');
+  for(const [label,num] of [['Da fare',tasks.filter(t=>!t.done).length],['Completate',tasks.filter(t=>t.done).length]]){const box=el('div');box.append(el('strong','',String(num)),el('small','muted',label));stats.append(box);}hero.append(stats);
+  for(const t of tasks.slice(0,6)){
+    const row=el('div','even-task'), text=el('div','even-task-text');const state=el('small','muted',evenState(t));state.dataset.evenTask=t.id;text.append(el('b','',t.title),state);row.append(text);
+    if(!t.done)row.append(iconButton('arrow',t.chatId?'Apri attività':'Prepara in Duty',safe(()=>openEvenTask(t))));
+    row.append(iconButton(t.done?'retry':'check',t.done?'Riapri attività':'Segna completata',()=>{save('nex5-tasks',evenTasks().map(x=>x.id===t.id?{...x,done:!x.done}:x));renderWorkspace();}));hero.append(row);
+  }
+  if(!tasks.length)hero.append(el('p','muted','Nessuna attività. Aggiungine una e avviala in Duty.'));
+  hero.append(el('p','even-foot','Even lavora quando avvii una richiesta. Le attività sono locali, non in background.'));page.append(hero);
+}
 function renderWorkspace() {
   let w = $('workspace');
   w.replaceChildren();
@@ -2856,7 +2911,7 @@ function renderWorkspace() {
     'p',
     'workspace-sub',
     {
-      even: 'Il tuo spazio per idee, memoria e attività.',
+      even: 'Il tuo piccolo assistente per idee, attività e progetti.',
       connectors: 'Fonti, account e provider.',
       apps: 'Crea, modifica e riapri le tue app.',
       settings: 'Profili, utilizzo e archiviazione.',
@@ -2877,6 +2932,7 @@ function renderWorkspace() {
   }
 
   if (activeTab === 'even') {
+    renderEvenMini(page);
     panelRow(page, 'even', 'Memoria e istruzioni', 'Personali e condivise', memoryPanel);
     for (const [k, glyph] of [
       ['projects', 'branch'],
@@ -2923,10 +2979,11 @@ function renderWorkspace() {
       );
     if (!list.length) page.append(el('p', 'muted', 'Salva un file dalla chat per ritrovarlo qui.'));
   } else {
-    panelRow(page,'even','Aspetto','21 stili · anteprima immediata',appearancePanel);
+    panelRow(page,'even','Aspetto',THEMES.length+' stili · anteprima immediata',appearancePanel);
     panelRow(page, 'settings', 'Profili e istruzioni', 'Identità e preferenze', profile);
     panelRow(page, 'settings', 'Modelli e intelligenza', 'Vetrina, livelli e Force', () => catalogSettings());
-    panelRow(page, 'even', 'Esperienza Omni-6.1', 'Animazioni, Self Check, Task Engine', experienceSettings);
+    panelRow(page, 'even', 'Esperienza Omni-6.5', 'Animazioni, Self Check, Task Engine', experienceSettings);
+    panelRow(page, 'settings', 'Personalizzazione avanzata', 'Sfondi, caratteri, percentuali e vetro', advancedAppearance);
     panelRow(page, 'chart', 'Usage e quote', 'Modelli, token, richieste e profili', usagePanel);
     panelRow(page, 'file', 'Archiviazione', 'Spazio e pulizia locale', storagePanel);
     panelRow(page, 'shield', 'Sicurezza e log', 'Accessi e richieste di questo dispositivo', securityPanel);
@@ -3285,7 +3342,7 @@ function quotaCard(parent, title, items) {
 function quotaPaint(item, left, total, detail) {
   let valid = Number.isFinite(left) && Number.isFinite(total) && total > 0,
     p = valid ? Math.max(0, Math.min(100, (left / total) * 100)) : null;
-  item.nodes.v.textContent = valid ? `${item.percentOnly ? Math.floor(p*10+1e-8)/10 : Math.floor(p)}% rimanente` : '—';
+  item.nodes.v.textContent = valid ? `${displayPercent(p,prefs.quotaDecimals)}% rimanente` : '—';
   item.nodes.fill.style.width = (p ?? 0) + '%';
   item.nodes.fill.parentNode.setAttribute(
     'aria-label',
@@ -3364,71 +3421,17 @@ function paintQuota() {
   if (ctxView?.root.isConnected) paintContext();
 }
 function paintContext() {
-  let { rows, bar, desc } = ctxView,
-    m = liveMetric,
-    u = m?.usage || {},
-    input = m ? (u.prompt_tokens ?? m.input) : null,
-    out = m ? (u.completion_tokens ?? Math.ceil(m.chars / 4)) : null,
-    total = m ? (u.total_tokens ?? input + out) : null,
-    limit = m?.context ?? null,
-    exact = Number.isFinite(u.prompt_tokens) && Number.isFinite(u.completion_tokens);
-  let remain = limit !== null && total !== null ? Math.max(0, limit - total) : null;
-  rows[0].textContent = m?.model || prefs.model || 'AUTO';
-  rows[1].textContent = (m && !Number.isFinite(u.prompt_tokens) ? '~' : '') + fmtNum(input);
-  rows[2].textContent = (m && !Number.isFinite(u.completion_tokens) ? '~' : '') + fmtNum(out);
-  rows[3].textContent = (m && !exact && !Number.isFinite(u.total_tokens) ? '~' : '') + fmtNum(total);
-  rows[4].textContent = fmtNum(limit);
-  rows[5].textContent =
-    (remain !== null && !exact && !Number.isFinite(u.total_tokens) ? '~' : '') + fmtNum(remain);
-  rows[6].textContent = fmtNum(m?.requested);
-  rows[7].textContent = fmtNum(m?.budget);
-  rows[8].textContent = m ? m.omitted + ' messaggi · ~' + fmtNum(m.compressed) + ' token' : '—';
-  rows[9].textContent = m ? '~' + fmtNum(m.saved) : '—';
-  rows[10].textContent = m?.method || '—';
-  if (!m) rows[4].textContent = fmtNum(capFor(prefs.provider, prefs.model, prefs.mode).contextTokens);
-  quotaPaint(
-    bar,
-    remain,
-    limit,
-    remain === null
-      ? 'Limite o consumo non disponibile'
-      : exact || Number.isFinite(u.total_tokens)
-        ? 'Contesto residuo calcolato'
-        : 'Contesto residuo stimato',
-  );
-  desc.textContent = !m
-    ? 'Invia un messaggio per misurare il contesto.'
-    : `~ stima testuale · limite da catalogo se disponibile · budget dal Worker. Ultima chiamata: ${m.active ? 'in corso' : 'terminata'}. Il contesto include prompt, istruzioni, cronologia selezionata e output; non coincide con tutta la chat.${m.images && !Number.isFinite(u.prompt_tokens) ? ' Le immagini non sono incluse nella stima.' : ''}`;
+  const {rows,bar,desc}=ctxView, cs=contextState(),m=cs.m;
+  const n=(v,approx=false)=>(approx?'~':'')+fmtNum(v);
+  const vals=[cs.model,cs.mode==='duty'?'Duty':'Chat',n(cs.input,!cs.inputExact),m?n(cs.out,!cs.outExact):'0 · non ancora generato',n(cs.total,!cs.exact),fmtNum(cs.local),fmtNum(cs.threshold),n(Math.max(0,cs.threshold-cs.total),!cs.exact),cs.cap?fmtNum(cs.cap):'Non dichiarato dal provider',m?.requested?fmtNum(m.requested):'Fino a '+fmtNum(prefs.provider==='nvidia'?65536:8192),m?.budget?fmtNum(m.budget):'Calcolato all’invio',m?.omitted!=null?m.omitted+' messaggi · ~'+fmtNum(m.compressed||0)+' token':'Calcolata all’invio',m?.saved!=null?'~'+fmtNum(m.saved):'Calcolati all’invio',m?.method||(cs.total>=cs.threshold?'Pronto a comprimere':'In attesa')];
+  vals.forEach((v,i)=>rows[i].textContent=v);
+  quotaPaint(bar,Math.max(0,cs.threshold-cs.total),cs.threshold,cs.total>=cs.threshold?'AutoCompact al prossimo invio · nessun blocco CTX':cs.source);
+  desc.textContent=`${cs.source}. La soglia è interna a Omni, non la capacità del modello. ~ = stima da testo${cs.images?' e circa 1.024 token per immagine':''}. AutoCompact riduce soltanto i dati inviati: la chat originale resta integra. Il limite reale del provider, le quote e la dimensione degli allegati rimangono validi.${m?.trimmed?' Un testo troppo grande è stato inviato come estratto: l’originale è conservato.':''}`;
 }
-function contextPanel() {
-  let b = modal('Contesto'),
-    root = el('div', 'quota-root'),
-    bar = quotaCard(root, 'Finestra di contesto', [{ label: 'Token disponibili' }])[0],
-    rows = [];
-  for (let label of [
-    'Modello',
-    'Input',
-    'Output',
-    'Totale utilizzato',
-    'Limite contesto',
-    'Token rimanenti',
-    'Output richiesto',
-    'Budget effettivo inviato',
-    'Memoria compressa',
-    'Token recuperati',
-    'AutoCompact',
-  ]) {
-    let r = el('div', 'quota-detail'),
-      v = el('b', '', '—');
-    r.append(el('span', '', label), v);
-    root.append(r);
-    rows.push(v);
-  }
-  let desc = el('p', 'muted');
-  root.append(desc);
-  b.append(root);
-  ctxView = { root, bar, rows, desc };
-  paintContext();
+function contextPanel(){
+  const b=modal('Contesto'),root=el('div','quota-root'),bar=quotaCard(root,'AutoCompact',[{label:'Spazio prima della compressione'}])[0],rows=[];
+  for(const label of ['Modello','Modalità','Input','Output','Totale utilizzato','Soglia Omni','Soglia effettiva input','Token prima di AutoCompact','Contesto reale del modello','Output richiesto','Budget effettivo inviato','Memoria compressa','Token recuperati','AutoCompact']){const r=el('div','quota-detail'),v=el('b','','—');r.append(el('span','',label),v);root.append(r);rows.push(v);}
+  const desc=el('p','muted');root.append(desc);b.append(root);ctxView={root,bar,rows,desc};paintContext();
 }
 async function probeQuota(button, status) {
   if (busy) {
@@ -3547,6 +3550,7 @@ function usagePanel() {
 setInterval(() => {
   if (document.hidden) return;
   paintQuota();
+  if(activeTab==='even'){const tasks=evenTasks();for(const n of document.querySelectorAll('[data-even-task]')){const t=tasks.find(x=>x.id===n.dataset.evenTask);if(t){const label=evenState(t);if(n.textContent!==label)n.textContent=label;}}}
   if (lastBlock && $('notice').dataset.block) {
     const ms = lastBlock.until - performance.now();
     $('notice').textContent =
@@ -4196,7 +4200,7 @@ function calendarReminder(a) {
   let value = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//NEX//Omni 5.6//IT',
+    'PRODID:-//NEX//Omni 6.5//IT',
     'BEGIN:VEVENT',
     'UID:' + a.id + '@nex.local',
     'DTSTAMP:' + stamp(now()),
@@ -4249,7 +4253,26 @@ function attachmentMenu(){
 function appearancePanel(){
  const b=modal('Aspetto'), grid=el('div','theme-gallery');
  const draw=()=>{grid.replaceChildren();for(const t of THEMES){const [id,label,desc,bg,panel,bubble]=t;const tile=btn('',()=>{prefs.layout=id;applyPrefs();draw();},'theme-choice');tile.setAttribute('aria-pressed',String(prefs.layout===id));const sample=el('div','theme-sample');sample.style.setProperty('--sample-bg',bg||({aurora:'#181a2e',clean:'#151515',compact:'#1c2026',claude:'#302823',gemini:'#1b2840',legacy:'#212121'}[id]));sample.style.setProperty('--sample-panel',panel||'#343842');sample.style.setProperty('--sample-bubble',bubble||'#484b56');sample.append(el('i'),el('i'),el('i'));const line=el('span','theme-name',label);if(prefs.layout===id)line.append(icon('check'));tile.append(sample,line,el('small','',desc));grid.append(tile);}};
- const modes=el('div','theme-modes');for(const [id,label] of [['system','Sistema'],['dark','Scuro'],['light','Chiaro']]){const k=btn(label,()=>{prefs.theme=id;applyPrefs();for(const n of modes.children)n.setAttribute('aria-pressed',String(n===k));});k.setAttribute('aria-pressed',String(prefs.theme===id));modes.append(k);} b.append(modes,grid);draw();
+ const modes=el('div','theme-modes');for(const [id,label] of [['system','Sistema'],['dark','Scuro'],['light','Chiaro']]){const k=btn(label,()=>{prefs.theme=id;applyPrefs();for(const n of modes.children)n.setAttribute('aria-pressed',String(n===k));});k.setAttribute('aria-pressed',String(prefs.theme===id));modes.append(k);} b.append(modes,btn('Personalizzazione avanzata',advancedAppearance,'workspace-row'),grid);draw();
+}
+function advancedAppearance(){
+  const b=modal('Personalizzazione avanzata');
+  $('modal').classList.add('settings-page');
+  const change=(k,label,options)=>{const f=field(b,label,prefs[k],{options});f.onchange=()=>{prefs[k]=f.value;applyPrefs();};return f;};
+  b.append(el('h3','','Sfondo'));
+  change('backgroundStyle','Stile',[['auto','Adattivo al tema'],['aurora','Aurora'],['nebula','Nebula'],['ocean','Onde'],['mesh','Mesh'],['stars','Stelle'],['plain','Tinta unita']]);
+  change('backgroundIntensity','Intensità',[['low','Leggera'],['medium','Media'],['high','Intensa']]);
+  change('backgroundSpeed','Velocità',[['slow','Lenta'],['normal','Normale'],['fast','Rapida']]);
+  const toggle=(k,label)=>{const f=check(b,label,prefs[k]);f.onchange=()=>{prefs[k]=f.checked;applyPrefs();};};
+  toggle('backgroundMotion','Sfondo animato');toggle('motion','Microanimazioni');
+  b.append(el('h3','','Interfaccia'));
+  change('textScale','Dimensione risposte',[['theme','Dal tema'],['small','Piccola'],['normal','Normale'],['large','Grande'],['xlarge','Molto grande']]);
+  change('roundness','Angoli',[['theme','Dal tema'],['square','Squadrati'],['soft','Morbidi'],['pill','Arrotondati']]);
+  toggle('glass','Superfici in vetro');
+  b.append(el('h3','','Telemetria'));
+  toggle('quotaDecimals','Percentuali con un decimale');
+  b.append(el('p','muted','Default: percentuali intere per difetto. Gli sfondi si fermano durante la generazione e rispettano le preferenze di accessibilità.')); 
+  b.append(btn('Ripristina aspetto avanzato',()=>{for(const k of ['backgroundStyle','backgroundMotion','backgroundIntensity','backgroundSpeed','textScale','roundness','glass','quotaDecimals','motion'])prefs[k]=defaults[k];applyPrefs();advancedAppearance();}),btn('Fine',()=>$('modal').close(),'primary'));
 }
 async function saveNote(spec){
  const value=typeof spec.content==='string'?spec.content:spec.paragraphs?.join('\n\n')||JSON.stringify(spec.rows||spec.content||spec,null,2);try{ensureNoKey(value);}catch(e){return notice(e.message);}

@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import worker from '../worker.mjs';
+const origin='https://test.invalid', calls=[], pending=[];
+const env={APP_ORIGIN:origin,FIREBASE_WEB_API_KEY:'fake',ALLOWED_UIDS:'a',NVIDIA_MODELS:'moonshotai/kimi-k3.1-pro',NVIDIA_API_KEY:'fake',NEX_USAGE:{idFromName(x){return x;},get(){return{async fetch(url,opt){const x=JSON.parse(opt.body);calls.push(x);return Response.json(x.action==='reserve'?{id:'one',maxTokens:16384}:{});}};}}};
+globalThis.fetch=async (url,opt={})=>{const u=new URL(url);if(u.hostname==='identitytoolkit.googleapis.com')return Response.json({users:[{localId:'a'}]});if(u.pathname.endsWith('/models'))return Response.json({data:[{id:'moonshotai/kimi-k3.1-pro',context_length:131072}]});if(u.pathname.endsWith('/chat/completions')){calls.push(JSON.parse(opt.body));return Response.json({choices:[{message:{content:'OK'},finish_reason:'stop'}],usage:{prompt_tokens:2,completion_tokens:3}});}throw Error('unhandled '+url);};
+const call=async messages=>{const r=await worker.fetch(new Request(origin+'/chat',{method:'POST',headers:{Origin:origin,Authorization:'Bearer fake','Content-Type':'application/json'},body:JSON.stringify({provider:'nvidia',model:'moonshotai/kimi-k3.1-pro',messages,workmode:'duty',effort:'auto'})}),env,{waitUntil(p){pending.push(p);}});await r.text();await Promise.allSettled(pending.splice(0));return r.status;};
+const history=Array.from({length:80},(_,i)=>({role:i%2?'assistant':'user',content:'turn '+i}));history.push({role:'user',content:'latest'});
+assert.equal(await call(history),200);assert.equal(calls.find(x=>x.messages)?.messages.length,81);
+assert.equal(await call(Array.from({length:513},()=>({role:'user',content:'x'}))),400);
+console.log('PASS: Worker supports 81 short conversation turns while retaining a transport safety bound and existing ledger');

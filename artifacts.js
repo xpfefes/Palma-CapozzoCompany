@@ -1,4 +1,4 @@
-import { copySource } from './omni-shell.js?v=61';
+import { copySource } from './omni-shell.js?v=65';
 // Real file exporters. Generated content is data, never evaluated as JavaScript.
 const enc = new TextEncoder();
 const xml = (s) =>

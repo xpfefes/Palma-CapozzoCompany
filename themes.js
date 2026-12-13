@@ -16,5 +16,11 @@ export const THEMES = [
  ['bloom','Bloom','Soft · rounded cards','#231a25','#32273a','#48314d','#f9effa','#c8a9cd','#e2b3ec','#fdf7ff','#f2e7f6','#e9daf0','#493052','#85678e',38,710,16,'sans'],
  ['mono','Mono','Developer · technical','#14191a','#1c2425','#293536','#e7f1ee','#97aaa7','#a1ded0','#f4faf8','#e5efec','#d8e6e2','#263a36','#57736e',8,880,14,'mono'],
  ['focus','Focus','Reading · distraction-free','#17191e','#22262f','#2b3240','#edf0f7','#a8afbf','#d3dcf4','#f8f9fc','#eef0f6','#e2e6ef','#292e3b','#666e81',20,620,18,'sans'],
+ ['meta-flow','Meta Flow','Airy assistant · soft blue geometry','#111a29','#192b40','#213b58','#f2f7ff','#b3c9e6','#9fcaff','#f8fbff','#e7f1ff','#d7e9fd','#192c43','#526f90',35,780,16,'sans'],
+ ['grok-graphite','Grok Graphite','Monochrome · sharper composition','#111111','#1c1c1e','#26262a','#f7f7f8','#a5a5aa','#e3e3e5','#fafafa','#efeff0','#e4e4e7','#242426','#656568',13,850,16,'sans'],
+ ['deep-blue','Deep Blue','DeepSeek-inspired · clean blue accents','#101b35','#1a2a46','#243b62','#eff5ff','#aac0e4','#99bcff','#f4f8ff','#e8f0ff','#d9e7ff','#20375a','#597198',23,760,16,'sans'],
+ ['copilot-flow','Copilot Flow','Airy gradients · rounded assistant','#17162a','#26223e','#393150','#f7f2ff','#c6b8e3','#c5b5ff','#faf7ff','#f0eafe','#e6ddfa','#382d57','#76658e',31,770,16,'sans'],
+ ['even-halo','Even Halo','Personal assistant · quiet neutral light','#141719','#222829','#2c3535','#edf7f6','#a8bfbb','#9dd6cc','#f5fbfa','#e8f3f0','#d8e9e4','#263c37','#5a756e',29,710,17,'sans'],
+
 ];
 export const themeIds = THEMES.map(x=>x[0]);
