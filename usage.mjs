@@ -1,8 +1,8 @@
 // One private Durable Object per deployment. Clients cannot select the ledger, clock or actor.
 export const policies = [
   ['minute', 60000, 40, '60 secondi'],
-  ['five', 18000000, 40, 'Session limit · 5 ore'],
-  ['week', 604800000, 240, 'Weekly limit'],
+  ['five', 18000000, 160, 'Session limit · 5 ore'],
+  ['week', 604800000, 2400, 'Weekly limit'],
 ];
 const DAY = 86400000;
 // v2 budget: one Duty inference = one unit; Chat uses quarter/half/full units.
